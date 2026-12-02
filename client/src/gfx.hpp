@@ -844,7 +844,16 @@ inline void begin(Gfx& g) {
 inline void end(Gfx& g, const char* shotPath = nullptr) {
   uint64_t acquireAt = SDL_GetTicksNS();
   if(g.bootFrame)boot_event("begin","frame.acquire","first-frame timeout=5000ms");
+#ifdef __XSDK__
   VK(vkAcquireNextImageKHR(g.dev, g.swap, g.bootFrame?5000000000ULL:UINT64_MAX, g.acqs[g.fi], VK_NULL_HANDLE, &g.img));
+#else
+  // Music360 en PC: X11/WSLg invalida la swapchain al minimizar, maximizar o mover la ventana. Se rehace y se salta
+  // este quadro (la fence sigue señalizada: aún no se reinició). En la consola esto no ocurre.
+  if (SDL_GetWindowFlags(g.win) & SDL_WINDOW_MINIMIZED) { SDL_Delay(50); return; }
+  VkResult acquired = vkAcquireNextImageKHR(g.dev, g.swap, g.bootFrame?5000000000ULL:UINT64_MAX, g.acqs[g.fi], VK_NULL_HANDLE, &g.img);
+  if (acquired == VK_ERROR_OUT_OF_DATE_KHR) { LOG("saida: swapchain obsoleta, recriando"); output(g, (int)g.extent.height); return; }
+  if (acquired != VK_SUBOPTIMAL_KHR) VK(acquired);
+#endif
   if(g.bootFrame)boot_event("end","frame.acquire","image=%u",g.img);
   g.acquireNs = SDL_GetTicksNS() - acquireAt;
   uint64_t recordAt = SDL_GetTicksNS();
