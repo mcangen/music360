@@ -22,6 +22,8 @@ struct NavPage : ItemGrid {
   std::vector<Shelf> shelves;
   int shelf = 0;
   bool musicHome() const { return kind == "music"; }
+  // Music360: tarjetas cuadradas más pequeñas en música, como M360 (6 columnas; 4 en 4:3 o con texto grande).
+  int columns() const { return music ? (ui::narrow || ui::large ? 4 : 6) : ui::columns(4); }
   void grid(int cols, bool hide) { ItemGrid::build(items,sel,cols,hide && !(kind == "channel" && tab == "shorts")); }
   int gridRow() const { return ItemGrid::gridRow(sel); }
   int gridPosition() const { return ItemGrid::gridPosition(sel); }
@@ -56,6 +58,10 @@ struct Navigation {
     p.more = false;
     if (!append) { p.offset = 0; p.items.clear(); p.channels.clear(); p.channelSel = p.shelf = 0; p.shelves.clear(); p.gridSize = -1; }
     if (p.kind == "local_later" || p.kind == "local_history" || (p.kind == "library" && !signedIn)) { p.loading=false; localRevision=0; return; }
+    // Music360: biblioteca, recientes y favoritos son de la cuenta; sin sesión, se explica en vez de pedirlos.
+    if (!signedIn && (p.kind == "music_library" || p.kind == "music_recent" || (p.kind == "music_playlist" && p.id == "VLLM"))) {
+      p.loading = false; p.error = i18n::get(lang, K::MusicSignIn); return;
+    }
     std::string path = p.path() + "&lang=" + i18n::code(lang) + "&offset=" + std::to_string(p.offset) + "&fresh=" + (fresh ? "1" : "0");
     Job job{6, path, p.stamp};
     job.query = p.query; job.lang = lang; worker.add(job, true);
@@ -108,12 +114,15 @@ struct Navigation {
         p.offset = (int)p.items.size();
       } else if (!parse(r.feed.title, p, !first) && p.error.empty()) p.error = i18n::get(lang, K::BadResponse);
       if (p.error=="account_music_unavailable") p.error=i18n::get(lang,K::MusicAccountUnavailable);
-      if (p.error=="signed_out") p.error=i18n::get(lang,K::AccountRequired);
+      if (p.error=="signed_out") p.error=i18n::get(lang,p.music ? K::MusicSignIn : K::AccountRequired);
       if (p.musicHome()) p.musicLabel=p.musicSource.empty() ? "" : gfx::ellipsize(g,ui::F_TINY,
           i18n::get(lang,p.musicSource=="public" ? K::PublicMusic : K::YourMusic),ui::narrow ? ui::W-364 : 480);
-      if (first && p.musicHome() && p.query.empty() && p.error.empty() && (p.musicSource=="web" || p.musicSource=="tv")) {
+      // Music360: la Biblioteca también abre con Escuchadas recientemente y Música que te gusta, antes de las listas.
+      bool library = first && p.kind == "music_library" && p.error.empty();
+      if (library || (first && p.musicHome() && p.query.empty() && p.error.empty() && (p.musicSource=="web" || p.musicSource=="tv"))) {
         std::vector<NavItem> shortcuts;
         for (auto entry : {std::pair<const char*,K>{"music_recent",K::MusicRecent},{"music_library",K::Playlists},{"music_playlist",K::MusicLiked}}) {
+          if (library && std::string(entry.first) == "music_library") continue;
           NavItem item; item.type=entry.first; item.id=item.type=="music_playlist" ? "VLLM" : "ACCOUNT";
           item.image="local:"+item.type;
           item.title=i18n::get(lang,entry.second); item.section=i18n::get(lang,K::YourMusic);
@@ -147,7 +156,7 @@ struct Navigation {
           item.byline = gfx::ellipsize(g, ui::F_SMALL, item.channel, homeArt());
           continue;
         }
-        float width = std::floor((ui::W-200-(ui::columns(4)-1)*24)/ui::columns(4));
+        float width = std::floor((ui::W-200-(p.columns()-1)*24)/p.columns());
         if (item.shortForm) width = std::min(width*.5f,112.f);
         item.titleLines = gfx::wrap(g, item.shortForm ? ui::F_SMALL : ui::F_KEY, item.title, width-(p.kind=="library" && !item.shortForm ? 24 : 0), 2);
         std::string by = item.type == "album" ? std::string(i18n::get(lang, K::Album)) + (item.channel.empty() ? "" : " · " + item.channel) :
@@ -156,6 +165,7 @@ struct Navigation {
       }
       for (auto& item : p.channels) item.byline = gfx::ellipsize(g, ui::F_CHAN, item.title, 142);
       int font = p.music && !p.musicHome() ? ui::F_HERO : ui::F_BIG;
+      if (p.kind == "music_search" && !p.query.empty()) p.title = "“" + p.query + "”";  // Music360: lo buscado como título
       std::string title = p.kind == "music" || p.kind == "library" || p.kind == "subscriptions" || p.kind == "later" || p.kind == "history" || p.title.empty() ? i18n::get(lang, titleKey(p)) : p.title;
       p.displayTitle = gfx::ellipsize(g, font, title, ui::W-200-(p.kind=="channel" || p.kind=="playlist" || p.kind=="album" || p.kind=="music_playlist" ? 280 : 0)-(p.image.empty() ? 0 : p.music ? 110 : 96));
       std::string sub = p.subtitle;
@@ -215,7 +225,7 @@ struct Navigation {
     if (p.kind == "later") return K::WatchLater;
     if (p.kind == "music") return K::Music;
     if (p.kind == "music_recent") return K::MusicRecent;
-    if (p.kind == "music_library") return K::Playlists;
+    if (p.kind == "music_library") return K::Library;
     if (p.kind == "radio") return K::Radio;
     if (p.kind == "search" || p.kind == "music_search") return K::Results;
     if (p.kind == "playlist" || p.kind == "music_playlist") return K::Playlists;
@@ -270,7 +280,7 @@ struct Navigation {
       const K searchTabs[] = {K::AllResults,K::Videos,K::Channel};
       const K songTabs[] = {K::AllResults,K::Songs,K::Albums,K::Artists};
       int count = channel || p.kind == "music_search" ? 4 : 3; float x = 136;
-      float tabY = home ? 88 : p.music ? 166 : 120;
+      float tabY = home ? 88 : p.music ? 124 : 120;
       for (int i = 0; i < count; i++) {
         K key = channel ? channelTabs[i] : p.kind == "music" ? musicTabs[i] : p.kind == "music_search" ? songTabs[i] : searchTabs[i];
         bool active = i == p.tabSel, focus = contentFocus && active && p.zone == 1;
@@ -289,7 +299,7 @@ struct Navigation {
         x += w + 14;
       }
     }
-    float top = p.kind == "library" ? 120 : p.kind=="search" ? 210 : p.music ? 246 : 178;
+    float top = p.kind == "library" ? 120 : p.kind=="search" ? 210 : p.music ? (tabs ? 190 : 160) : 178;
     if (p.kind == "subscriptions" && !p.channels.empty()) {
       int channelCount=ui::narrow ? 4 : ui::large ? 5 : 7;
       int first = std::max(0, p.channelSel-channelCount+1);
@@ -302,7 +312,7 @@ struct Navigation {
       }
       top = 342;
     }
-    int cols=ui::columns(4); float cw=std::floor((ui::W-200-(cols-1)*24)/cols), art=p.music ? std::min(cw,246.f) : cw, h=p.music ? art : cw*9/16, rowH=h+(p.kind=="library" ? 28 : ui::large ? 114 : 100);
+    int cols=p.columns(); float cw=std::floor((ui::W-200-(cols-1)*24)/cols), art=p.music ? std::min(cw,246.f) : cw, h=p.music ? art : cw*9/16, rowH=h+(p.kind=="library" ? 28 : ui::large ? 114 : 100);
     p.grid(cols,hideShorts);
     float shortW=std::min(cw*.5f,112.f), shortH=shortW*16/9, shortHeading=std::max(30.f,g.fonts[ui::F_KEY].lineH+8), shortRowH=shortHeading+shortH+(ui::large ? 124 : 100);
     float want = 0;

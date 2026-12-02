@@ -66,6 +66,7 @@ inline const char* arabic(Key key) {
     case Key::AudioUnknown: return "مسار الصوت";
     case Key::Home: return "الرئيسية";
     case Key::Explore: return "استكشاف";
+    case Key::MusicSignIn: return "سجّل الدخول من الإعدادات لعرض قوائمك والأغاني التي أعجبتك وسجلّك.";
     case Key::Search: return "بحث";
     case Key::Phone: return "الهاتف";
     case Key::Settings: return "الإعدادات";

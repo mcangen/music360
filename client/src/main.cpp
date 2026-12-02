@@ -885,7 +885,7 @@ int run(int argc, char** argv) {
   rebuildCats();
 
   enum Screen { HOME, SEARCH, PLAYER, SETTINGS, NAV } screen = HOME;
-  Screen navReturn = HOME, searchBack = HOME; bool searchMusic = false, navReturnRail = false;
+  Screen navReturn = HOME, searchBack = HOME; bool searchMusic = true, navReturnRail = false;  // Music360: búsqueda de música
   int zone = 0;  // 0 grade, 1 categorias
   float scroll = 0; static float selAnim[600] = {};
   bool railFocus = false; int railSel = 0; float railOpen = 0;
@@ -1681,7 +1681,7 @@ int run(int argc, char** argv) {
       if (p.kind=="search" && in.hit(Input::LB)) searchUI.beginFilters(p.filters);
       int count = (int)p.items.size();
       if (p.musicHome()) { if (count) p.sel = std::clamp(p.sel, 0, count - 1); }
-      else p.grid(ui::columns(4),settings.hideShorts);
+      else p.grid(p.columns(),settings.hideShorts);
       bool hasItems = p.musicHome() ? count != 0 : !p.rows.empty();
       bool left = in.hit(Input::LEFT), right = in.hit(Input::RIGHT), up = in.hit(Input::UP), down = in.hit(Input::DOWN), a = in.hit(Input::A);
       bool firstColumn = p.musicHome() && !p.shelves.empty() ? p.sel == p.shelves[p.shelf].first : p.gridPosition() == 0;
