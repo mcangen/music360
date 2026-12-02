@@ -39,3 +39,4 @@ cast/.node-persist/
 
 **/local-library.json
 **/local-library.json.tmp
+dist/
