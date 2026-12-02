@@ -1110,7 +1110,7 @@ int run(int argc, char** argv) {
       const auto& root = nav.pages.front();
       return root.kind == "music_library" ? 3 : root.kind == "music" && root.query == "charts" ? 2 : root.kind == "search" || root.kind == "music_search" ? 1 : 0;
     }
-    return screen == SETTINGS ? 5 : screen == SEARCH || inResults ? 1 : 0;
+    return screen == SETTINGS ? 4 : screen == SEARCH || inResults ? 1 : 0;
   };
   auto openNav = [&](const std::string& kind, const std::string& id = "", const std::string& q = "", bool music = false, yt::search::Filters filters = {}) {
     if (screen != NAV) { navReturn = screen == SEARCH ? searchBack : screen; navReturnRail = railFocus; nav.pages.clear(); }
@@ -1896,10 +1896,10 @@ int run(int argc, char** argv) {
         else if (settingsRow == 12) {settings.videoFill=!settings.videoFill;boot_event("info","settings.fit","fill=%d; geometry/UV only, no display or atlas recreation",settings.videoFill);}
         if (changed) saveSettings();
       }
-      if (in.hit(Input::B)) { screen = HOME; railFocus = true; railSel = 5; }
+      if (in.hit(Input::B)) { screen = HOME; railFocus = true; railSel = 4; }
     } else if ((screen == HOME || screen == NAV || screen == SEARCH) && railFocus) {
       if (in.hit(Input::UP) && railSel > 0) railSel--;
-      if (in.hit(Input::DOWN) && railSel < 6) railSel++;
+      if (in.hit(Input::DOWN) && railSel < 5) railSel++;
       if (in.hit(Input::RIGHT) || in.hit(Input::B)) railFocus = false;
       if (in.hit(Input::A)) {
         if (screen != HOME && (railSel == 2 || railSel == 3)) { goHome(); railFocus = true; }
@@ -1907,8 +1907,7 @@ int run(int argc, char** argv) {
         else if (railSel == 1) { if (screen == SEARCH) railFocus = false; else openSearch(); }
         else if (railSel == 2) openNav("music", "", "charts", true);
         else if (railSel == 3) openNav("music_library", "", "", true);
-        else if (railSel == 4) { phonePanel = true; }
-        else if (railSel == 5) { screen = SETTINGS; railFocus = false; nestInfoAt = 0; accountAt = 0; }
+        else if (railSel == 4) { screen = SETTINGS; railFocus = false; nestInfoAt = 0; accountAt = 0; }
         else quit = true;
       }
     } else if (screen == HOME) {
@@ -2427,20 +2426,19 @@ int run(int argc, char** argv) {
         gfx::rect(g, 0, 0, rw, ui::H, ui::alpha(ui::BG, 0.96f * railOpen), 0);
         gfx::hgrad(g, rw - 1, 0, 200, ui::H, ui::alpha(ui::BG, 0.96f * railOpen), ui::alpha(ui::BG, 0));
       }
-      const char* names[] = {tr(K::Home), tr(K::Search), tr(K::Explore), tr(K::Library), tr(K::Phone), tr(K::Settings), tr(K::Exit)};
+      const char* names[] = {tr(K::Home), tr(K::Search), tr(K::Explore), tr(K::Library), tr(K::Settings), tr(K::Exit)};
       wordmark(g, 36, 40, 1, railOpen > 0.01f ? ui::alpha(ui::BG, 0.96f) : ui::BG, railOpen);
       int page = railPage();
-      for (int i = 0; i < 7; i++) {
+      for (int i = 0; i < 6; i++) {
         float y = 138 + i * 66;
         bool f = railFocus && railSel == i, act = i == page;
         if (f) gfx::rect(g, 30, y - 24, 52 + (railExtra-32) * railOpen, 48, rgb(0xffffff), 24);
         else if (act) gfx::rect(g, 30, y - 24, 52, 48, ui::alpha(rgb(0xffffff), 0.1f), 24);
         if (act && !f) gfx::vgrad(g, 16, y - 12, 4, 24, ui::A1, ui::A2, 2);
         Color ic = f ? ui::INK : act ? ui::TEXT : ui::MUTED;
-        const int symbols[] = {0,1,5,6,2,3,4};
+        const int symbols[] = {0,1,5,6,3,4};
         icon(g, symbols[i], 56, y, ic, f ? rgb(0xffffff) : act ? ui::mix(ui::BG, rgb(0xffffff), 0.1f) : ui::BG);
         if (railOpen > 0.05f) gfx::text(g, ui::F_BODY, names[i], 94, y - 12, ui::alpha(f ? ui::INK : ui::TEXT, railOpen));
-        if (i == 4) gfx::rect(g, 66, y - 18, 9, 9, !castWho.empty() ? rgb(0x34c759) : remoteOnline ? rgb(0xd4d4d8) : ui::FAINT, 4.5f);
       }
     }
 
