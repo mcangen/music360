@@ -931,7 +931,12 @@ inline void end(Gfx& g, const char* shotPath = nullptr) {
   VkResult presented=vkQueuePresentKHR(g.queue, &pi);
   if(g.bootFrame) {
     boot_event(presented==VK_SUCCESS?"end":"error","frame.present","result=%d",int(presented));
+#ifdef __XSDK__
     VK(presented);
+#else
+    // Music360 en PC: la ventana cambió mientras tanto; el próximo acquire rehace la swapchain.
+    if (presented != VK_SUBOPTIMAL_KHR && presented != VK_ERROR_OUT_OF_DATE_KHR) VK(presented);
+#endif
     boot_event("begin","frame.complete","GPU fence timeout=5000ms; physical screen cannot be verified by software");
     VK(vkWaitForFences(g.dev,1,&g.fences[g.fi],VK_TRUE,5000000000ULL));
     boot_event("end","frame.complete","GPU finished first submission");

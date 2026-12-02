@@ -1395,13 +1395,13 @@ int run(int argc, char** argv) {
           }
           nav.nowSel = 3; nav.lyrics.clear(); nav.lyricsId.clear(); nav.lyricLines.clear(); nav.lyricScroll = 0; nav.syncedLines.clear();
         } else if (r.key.rfind("/api/nav/lyrics?", 0) == 0) {
-          if (screen == PLAYER && r.key == "/api/nav/lyrics?id=" + playing.id) {
+          if ((screen == PLAYER || bgMusic) && r.key == "/api/nav/lyrics?id=" + playing.id) {
             auto fields = net::split(r.feed.title.substr(0, r.feed.title.find('\n')), '\t');
             nav.lyrics = fields.size() > 1 ? fields[1] : "";
             nav.lyricsSource = nav.lyrics.empty() && !nav.lrclibPlain.empty() ? "LRCLIB" : "YouTube Music";
             if (nav.lyrics.empty()) nav.lyrics = nav.lrclibPlain;
             nav.lyricsLoading = false;
-            nav.lyricLines = nav.lyrics.empty() ? std::vector<std::string>{} : gfx::wrap(g, ui::F_KEY, nav.lyrics, ui::W-MusicNavigation::panelX()-64, 200); nav.lyricScroll = 0;
+            nav.setPlain(g, nav.lyrics); nav.lyricScroll = 0;
           }
         } else if (r.key.find("action=subscribe") != std::string::npos && ok && !nav.pages.empty()) {
           for (auto& p : nav.pages) if (r.key.find("id=" + p.channelId + "&") != std::string::npos && !p.channelId.empty()) p.subscribed = r.key.find("value=1") != std::string::npos;
@@ -1409,7 +1409,7 @@ int run(int argc, char** argv) {
         if (r.key == "/api/nav/transport?action=stop") { nav.cancelQueue = false; nav.ownsQueue = false; }
         if (!ok && r.key.rfind("/api/nav/lyrics?", 0) == 0) {
           nav.lyricsLoading = false;
-          if (!nav.lrclibPlain.empty()) { nav.lyricsSource = "LRCLIB"; nav.lyricLines = gfx::wrap(g, ui::F_KEY, nav.lrclibPlain, ui::W-MusicNavigation::panelX()-64, 200); }
+          if (!nav.lrclibPlain.empty()) { nav.lyricsSource = "LRCLIB"; nav.setPlain(g, nav.lrclibPlain); }
         }
         if (!ok) {
           if (r.key.rfind("/api/nav/play?", 0) == 0) nav.musicSession = nav.musicNow = false;
@@ -1526,7 +1526,7 @@ int run(int argc, char** argv) {
     }
     // Music360: letras. Con el panel abierto, cada canción pide la suya: LRCLIB (con tiempos) y, según el ajuste,
     // YouTube Music, que a este cliente solo le da el texto sin tiempos.
-    if (screen == PLAYER && nav.musicNow && nav.lyricsOpen && nav.lyricsId != playing.id && (settings.lyrics != 1 || !nav.busy)) {
+    if (((screen == PLAYER && nav.musicNow) || bgMusic) && nav.lyricsOpen && nav.lyricsId != playing.id && (settings.lyrics != 1 || !nav.busy)) {
       nav.lyricsId = playing.id; nav.lyrics.clear(); nav.lyricLines.clear(); nav.syncedLines.clear(); nav.lrclibPlain.clear();
       nav.lyricsSource.clear(); nav.lyricScroll = 0; nav.lyricsLoading = true;
       if (settings.lyrics == 1) nav.action(navWorker, "/api/nav/lyrics?id=" + playing.id);
@@ -1538,7 +1538,7 @@ int run(int argc, char** argv) {
       else if (settings.lyrics == 0 && !nav.busy) nav.action(navWorker, "/api/nav/lyrics?id=" + playing.id);
       else {
         nav.lyricsLoading = false;
-        if (!found.plain.empty()) { nav.lyricsSource = "LRCLIB"; nav.lyricLines = gfx::wrap(g, ui::F_KEY, found.plain, ui::W-MusicNavigation::panelX()-64, 200); }
+        if (!found.plain.empty()) { nav.lyricsSource = "LRCLIB"; nav.setPlain(g, found.plain); }
       }
     }
     searchUI.update(g,query,recent,settings.lang,screen==SEARCH && !searchMusic && !searchUI.filterOpen);
@@ -1984,7 +1984,7 @@ int run(int argc, char** argv) {
         else if (nav.nowSel == 4) musicNext();
         else if (nav.nowSel == 5) nav.repeat = (nav.repeat + 1) % 3;
         else if (nav.nowSel == 6) { nav.lyricsOpen = !nav.lyricsOpen; nav.queueOpen = false; }
-        else if (nav.nowSel == 7) { nav.queueOpen = !nav.queueOpen; nav.lyricsOpen = false; }
+        else if (nav.nowSel == 7) nav.queueOpen = !nav.queueOpen;  // al cerrar la cola vuelve la letra
       }
       // B deja la música sonando y vuelve a navegar (como M360); View la detiene. Si falló, B también la cierra.
       bool back = in.hit(Input::B), halt = in.hit(Input::BACK);
