@@ -1,0 +1,66 @@
+# Music360: auditoría de M360 y Tube360
+
+Fecha: 2026-12-01. Base: Tube360 `upstream/main` (d4324c5, v0.3.3) y M360 0.2.0.
+
+## Hallazgo principal
+
+M360 nació de una versión anterior del código de Tube360, así que comparten el núcleo:
+
+| Archivo | Diferencia M360 ↔ Tube360 |
+|---|---|
+| `gfx.hpp` (Vulkan, texto, rectángulos, degradados) | 27 líneas |
+| `net.hpp` | idéntico |
+| `yt/https.cpp`, `yt/thread.hpp` | misma base, Tube360 más nuevo |
+| `startup*.hpp`, `boot_*`, `video_policy.*`, `display_layout.hpp` | misma base |
+
+Y Tube360 ya tiene un **modo YouTube Music** completo (`WEB_REMIX` en `yt/catalog.hpp`): inicio de música,
+biblioteca, «Música que te gusta», historial (`FEmusic_last_played`), listas, letras de texto plano
+(`/api/nav/lyrics`, `musicDescriptionShelfRenderer`) y un reproductor solo de audio (`music_player.hpp`, AAC).
+
+Conclusión: **Music360 = Tube360 arrancando en su modo música, con las pantallas de M360 encima.**
+No hay que portar un catálogo ni un motor de audio; hay que portar la interfaz y las letras sincronizadas.
+
+## Mapa de módulos
+
+| M360 | Tube360 | Decisión |
+|---|---|---|
+| `ui.hpp` (113 l.: glass, label, spinner, hints, Input, Keyboard) | `namespace ui` dentro de `main.cpp`, `icons.hpp`, `search_ui.hpp` | **Portar** las funciones de dibujo de M360 a un `music_ui.hpp`; usar `Input` y teclado de Tube360. |
+| `main.cpp` (1393 l.: pantallas Inicio/Explorar/Buscar/Biblioteca/Reproductor/Cola) | `main.cpp` (2900 l.: bucle, rail, ajustes, cuenta, Cast, Nest, actualizaciones) | **Mantener** el bucle de Tube360; **mover** cada pantalla de M360 a funciones de dibujo llamadas desde ahí. |
+| `audio.hpp` (FFmpeg + SDL, MP3/M4A/FLAC, local y Audius) | `music_player.hpp` + `player.hpp` + `yt/media.hpp` (`PackedAudio`, `RangeFile`) | **Usar Tube360.** De M360 solo interesa la lectura de archivos locales; Tube360 ya tiene `local_library*.hpp`. |
+| `music.hpp` (Audius) | `yt/catalog.hpp` (WEB_REMIX) + `yt/search.hpp` | **Usar Tube360.** Audius queda fuera de Music360 (sigue en M360). |
+| `lyrics.hpp` (LRCLIB, LRC sincronizado, `current(position)`) | `/api/nav/lyrics` (texto plano, sin tiempos) | **Portar M360** como fuente sincronizada; YouTube Music como texto plano. |
+| `queue.hpp` (56 l.: aleatorio, repetir) | `Navigation::queue`, `MusicNavigation` (`queueIndex`, `localQueue`) | **Usar Tube360** y añadir aleatorio/repetir de M360 si faltan. |
+| `art.hpp` (color de acento de la carátula, ruido y deformación) | `music_shortcut_art.hpp`, miniaturas en `navigation.hpp` | **Portar M360** (fondo animado del reproductor). Sin dependencias de red. |
+| `local.hpp` (carpeta `musica`, `validPath`) | `local_library.hpp`, `local_library_worker.hpp`, `local_library_ui.hpp` | **Usar Tube360**; revisar que valide rutas igual que `local::validPath`. |
+| `store.hpp` (favoritos/historial locales) | cuenta de YouTube (TV-code) + `local_library` | **Usar Tube360**: favoritos e historial vienen de la cuenta. |
+
+## Dependencias de vídeo que hay que conservar al principio
+
+`music::Player` hereda de `player::Player` (vídeo). Por eso en la fase 3 no se borra nada de vídeo:
+`player.hpp`, `player_h264.hpp`, `h264*.hpp`, `decoded_video.hpp`, `gfx_video_memory.hpp`,
+`video_policy.*` y el shader `video.frag` siguen enlazados hasta que el reproductor de audio se separe (fase 7).
+
+Módulos que **no** usa la música y se pueden quitar en la fase 7 si nada más los llama:
+`sponsorblock*`, `captions.hpp`, `quality_*`, `player_ui*.hpp`, `seek_hold.hpp`, `audio_tempo.hpp`,
+`h264*`, `cast/` (Cast del móvil, a decidir), `nest*` (altavoz Nest, a decidir).
+
+## Servicios del autor original
+
+| Servicio | Estado en Music360 |
+|---|---|
+| Reglas de YouTube firmadas (`raw.githubusercontent.com/revive360/tube360/rules/`) | **Se mantienen**: son las que hacen que YouTube siga funcionando y van firmadas. |
+| Actualizaciones de la app (`app.json` del mismo sitio) | **Desactivadas**: instalarían Tube360 encima de Music360. |
+| Informes de error (`tube360.hypermind.space/api/report`) | **Desactivados**: llegarían al servidor de Tube360 con datos de otra app. |
+
+Si el autor quiere otra cosa (por ejemplo, un canal de reglas o de informes para Music360), se cambia aquí.
+
+## Plan de migración
+
+1. **Fase 3.** Nombre, Title ID `0x4D553336` ("MU36"; distinto de Tube360 `0x58545542` y de M360 `0x584D3336`),
+   arranque directo en el modo música, barra lateral sin Suscripciones ni Biblioteca de vídeo.
+2. **Fase 4.** `music_ui.hpp` con el dibujo de M360 → Inicio, Explorar, Buscar, Biblioteca, Reproductor, Cola,
+   alimentados por `yt::catalog::Page`.
+3. **Fase 5.** Ya existe en Tube360; solo conectar cada pantalla a su `browseId` y mostrar los errores de `catalog`.
+4. **Fase 6.** `lyrics.hpp` de M360 con el reloj `pl.position()`; ajuste `lyrics = youtube|lrclib`.
+5. **Fase 7.** Separar `music::Player` de `player::Player` y borrar lo que quede sin llamadas.
+6. **Fase 8.** Solo en consola real.
