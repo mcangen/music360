@@ -29,7 +29,7 @@ inline std::string shortDate(const std::string& iso, Lang lang) {
 // Texto do app. Títulos, nomes e metadados do servidor continuam sendo dados.
 #define TUBE360_TEXT(X) \
   X(None, "", "", "") \
-  X(LauncherOpening, "Tube360 – opening…", "Tube360 – abrindo…", "Tube360 – abriendo…") \
+  X(LauncherOpening, "Music360 – opening…", "Music360 – abrindo…", "Music360 – abriendo…") \
   X(UpdateAvailable, "Update · ", "Atualização · ", "Actualización · ") \
   X(Updates, "App updates", "Atualizações do app", "Actualizaciones de la app") \
   X(UpdateInstalled, "Installed · ", "Instalada · ", "Instalada · ") \
@@ -38,8 +38,8 @@ inline std::string shortDate(const std::string& iso, Lang lang) {
   X(UpdateCheckFailed, "Could not verify updates. X tries again.", "Não foi possível verificar atualizações. X tenta de novo.", "No se pudieron verificar las actualizaciones. X reintenta.") \
   X(UpdateDownload, "Update", "Atualizar", "Actualizar") \
   X(UpdateDownloading, "Downloading and checking…", "Baixando e conferindo…", "Descargando y verificando…") \
-  X(UpdateNextStart, "The update will be installed the next time you open Tube360.", "A atualização será instalada na próxima abertura do Tube360.", "La actualización se instalará la próxima vez que abras Tube360.") \
-  X(UpdateReady, "Update ready · reopen Tube360", "Atualização pronta · reabra o Tube360", "Actualización lista · vuelve a abrir Tube360") \
+  X(UpdateNextStart, "The update will be installed the next time you open Music360.", "A atualização será instalada na próxima abertura do Music360.", "La actualización se instalará la próxima vez que abras Music360.") \
+  X(UpdateReady, "Update ready · reopen Music360", "Atualização pronta · reabra o Music360", "Actualización lista · vuelve a abrir Music360") \
   X(UpdateFailed, "Could not verify or save the update. Try again.", "Não foi possível conferir ou salvar. Tente novamente.", "No se pudo verificar o guardar la actualización. Inténtalo de nuevo.") \
   X(UpdateSetup, "Install the complete app package once to enable automatic updates.", "Instale o pacote completo uma vez para ativar as atualizações.", "Instala el paquete completo una vez para activar las actualizaciones.") \
   X(ServerOriginal, "Server · original", "Servidor · original", "Servidor · original") \
@@ -113,7 +113,7 @@ inline std::string shortDate(const std::string& iso, Lang lang) {
   X(DNSFailed, "DNS failed. Check your network DNS settings.", "Falha no DNS. Confira o DNS nas configurações de rede.", "Falló el DNS. Revisa el DNS en los ajustes de red.") \
   X(NetworkFailed, "No connection. Check your cable or Wi-Fi.", "Sem conexão. Confira o cabo ou Wi-Fi.", "Sin conexión. Revisa el cable o Wi-Fi.") \
   X(YouTubeRefused, "YouTube refused the request. Try again later.", "YouTube recusou o pedido. Tente mais tarde.", "YouTube rechazó la solicitud. Inténtalo más tarde.") \
-  X(StartupTitle, "Tube360 could not start", "Tube360 não conseguiu iniciar", "Tube360 no pudo iniciar") \
+  X(StartupTitle, "Music360 could not start", "Music360 não conseguiu iniciar", "Music360 no pudo iniciar") \
   X(StartupSDL, "Controller or audio initialization failed.", "Falha ao iniciar o controle ou áudio.", "Falló el inicio del mando o audio.") \
   X(StartupVideo, "Video or GPU initialization failed.", "Falha ao iniciar o vídeo ou GPU.", "Falló el inicio del vídeo o GPU.") \
   X(StartupFonts, "Missing or invalid fonts:", "Fontes ausentes ou inválidas:", "Fuentes ausentes o no válidas:") \

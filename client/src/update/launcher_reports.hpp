@@ -167,6 +167,8 @@ inline string tail(const string& path,size_t limit=48*1024,size_t lines=300,long
     return data.substr(begin);
 }
 inline bool enabled(const string& dir) {
+    // Music360: el servidor de informes es de Tube360; no enviarle diagnósticos de otra app.
+    (void)dir; return false;
     if(exists(dir+"no-error-reports.txt"))return false;
     FILE* f=std::fopen((dir+"settings.txt").c_str(),"r");if(!f)return true;
     bool result=true;char line[512],key[128],value[128];

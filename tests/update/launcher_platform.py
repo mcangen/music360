@@ -166,7 +166,12 @@ with tempfile.TemporaryDirectory(prefix='tube360-launcher-sdk-') as temp:
         result=subprocess.run([str(binary)],cwd=folder,env={**os.environ,'SDK_FAIL':'','SDK_REPORT':mode},timeout=6)
         elapsed=time.monotonic()-began
         assert result.returncode==1 and (folder/'launched.txt').exists(),mode
-        if mode=='receipt':
+        # Music360: los informes están desactivados; ningún modo envía ni muestra un recibo.
+        if True:
+            assert not (folder/'posted.json').exists(),mode
+            assert not (folder/'error-report-installation.txt').exists(),mode
+            assert not (folder/'draw.txt').exists() or 'T360-' not in (folder/'draw.txt').read_text(),mode
+        elif mode=='receipt':
             assert 'T360-7K2Q' in (folder/'draw.txt').read_text()
             assert not (folder/'error-report.json').exists()
         elif mode in ('dns-hang','slow'):

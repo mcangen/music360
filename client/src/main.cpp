@@ -565,10 +565,10 @@ static float hint(gfx::Gfx& g, float x, float y, const char* btn, Color bc, cons
 }
 
 // Marca: o logo "Órbita" (anel fino em degradê em volta do play) com o nome ao lado; o "360" no fim sai em peso leve.
-// Padrão: "Tube360" com play em círculo. marca.txt ao lado do .xex troca: 1ª linha o nome, 2ª linha "retangulo" para o
+// Padrão: "Music360" com barras de equalizador no círculo. marca.txt ao lado do .xex troca: 1ª linha o nome, 2ª linha "retangulo" para o
 // play num retângulo arredondado.
 static bool brandRect = false;
-static std::string brandName = "Tube360";
+static std::string brandName = "Music360";
 static float wordmark(gfx::Gfx& g, float x, float y, float a, Color bg) {
   const float d = 40;
   gfx::rectGrad(g, x, y, d, d, ui::alpha(rgb(0xffffff), 0.9f * a), ui::alpha(rgb(0xffffff), 0.12f * a), ui::alpha(rgb(0xff0033), 0.95f * a),
@@ -581,7 +581,9 @@ static float wordmark(gfx::Gfx& g, float x, float y, float a, Color bg) {
   } else {
     float c = 22, cx = x + (d - c) / 2, cy = y + (d - c) / 2;
     gfx::rectGrad(g, cx, cy, c, c, ui::alpha(ui::A2, a), ui::alpha(ui::A1, a), ui::alpha(ui::A1, a), ui::alpha(ui::A1, a), c / 2);
-    gfx::triangle(g, cx + c * 0.38f, cy + c * 0.27f, cx + c * 0.38f, cy + c * 0.73f, cx + c * 0.75f, cy + c * 0.5f, ui::alpha(rgb(0xffffff), a));
+    // Music360: tres barras de ecualizador en lugar del play.
+    const float bars[] = {7, 12, 9};
+    for (int i = 0; i < 3; i++) gfx::rect(g, cx + 5 + i * 4.5f, cy + c / 2 - bars[i] / 2, 3, bars[i], ui::alpha(rgb(0xffffff), a), 1.5f);
   }
   float tx = x + d + 14;
   std::string main = brandName, tail;
@@ -725,7 +727,7 @@ int run(int argc, char** argv) {
     char line[64] = {0};
     if (std::fgets(line, sizeof(line), f)) { brandName = line; while (!brandName.empty() && (brandName.back() == '\n' || brandName.back() == '\r')) brandName.pop_back(); }
     if (std::fgets(line, sizeof(line), f) && !std::strncmp(line, "retangulo", 9)) brandRect = true;
-    if (brandName.empty()) brandName = "Tube360";
+    if (brandName.empty()) brandName = "Music360";
     std::fclose(f);
   }
   LOG("%s iniciando", brandName.c_str());
@@ -751,7 +753,7 @@ int run(int argc, char** argv) {
   const char* shotPath = std::getenv("XT_SHOT");
   g.readback = shotPath != nullptr;
   boot_event("begin","gpu.init","requested_output=%dp",settings.outputHeight);
-  if (!gfx::init(g, (settings.outputHeight==480 ? 640 : settings.outputHeight*16/9), settings.outputHeight, "Tube360")) return startup::fail(K::StartupVideo,SDL_GetError());
+  if (!gfx::init(g, (settings.outputHeight==480 ? 640 : settings.outputHeight*16/9), settings.outputHeight, "Music360")) return startup::fail(K::StartupVideo,SDL_GetError());
 #ifndef __XSDK__
   if(startupTest && !std::strcmp(startupTest,"video"))return startup::fail(K::StartupVideo,"GPU initialization (fixture)");
 #endif
@@ -1094,9 +1096,9 @@ int run(int argc, char** argv) {
   auto railPage = [&]() {
     if (screen == NAV && !nav.pages.empty()) {
       const auto& root = nav.pages.front();
-      return root.music ? 4 : root.kind == "subscriptions" ? 2 : root.kind == "library" ? 3 : root.kind == "search" ? 1 : 0;
+      return root.kind == "music_library" ? 2 : root.kind == "search" || root.kind == "music_search" ? 1 : 0;
     }
-    return screen == SETTINGS ? 6 : screen == SEARCH || inResults ? 1 : 0;
+    return screen == SETTINGS ? 4 : screen == SEARCH || inResults ? 1 : 0;
   };
   auto openNav = [&](const std::string& kind, const std::string& id = "", const std::string& q = "", bool music = false, yt::search::Filters filters = {}) {
     if (screen != NAV) { navReturn = screen == SEARCH ? searchBack : screen; navReturnRail = railFocus; nav.pages.clear(); }
@@ -1114,13 +1116,15 @@ int run(int argc, char** argv) {
     if (!channelId.empty()) openNav("channel", channelId); else openChannelForVideo(videoId);
   };
   auto navBack = [&]() {
+    // Music360: el inicio de música es la raíz; B ahí va a la barra lateral en vez de recargarlo.
+    if (nav.pages.size() == 1 && nav.pages.front().musicHome()) { railFocus = true; return; }
     if (!nav.pages.empty()) nav.pages.pop_back();
     if (nav.pages.empty()) { screen = navReturn; if (screen == SEARCH || screen == PLAYER) screen = HOME; railFocus = screen == HOME && navReturnRail; }
     else {screen = NAV;nav.localRevision=0;nav.refreshLocal(g,settings.lang);}
   };
   auto openSearch = [&]() {
     if (screen==NAV && nav.page().kind=="search") searchUI.filters=nav.page().filters;
-    searchBack = screen; searchMusic = screen == NAV && nav.page().music;
+    searchBack = screen; searchMusic = true;  // Music360: siempre busca en YouTube Music
     screen = SEARCH; searchUI.resetFocus(); railFocus = false;
   };
   auto doSearch = [&](std::string q) {
@@ -1184,6 +1188,8 @@ int run(int argc, char** argv) {
 #endif
   boot_event("begin","app.first-frame","enter render loop; no disk logging each frame after ready");
   while (!quit) {
+    // Music360: el inicio de vídeo no se muestra; toda vuelta a HOME abre el inicio de música.
+    if (screen == HOME) openNav("music", "", "", true);
 #ifndef __XSDK__
     searchFrames.tick(screen==SEARCH);
 #endif
@@ -1241,7 +1247,8 @@ int run(int argc, char** argv) {
     }
 
     updateUI.poll(updater,g,settings.lang);
-    updater.tick(screen==HOME || screen==SETTINGS,frame>60 && now-runStart>=3000);
+    // Music360: el inicio es NAV; las reglas de YouTube se comprueban fuera del reproductor.
+    updater.tick(screen!=PLAYER,frame>60 && now-runStart>=3000);
 
     // ---------------------------------------------------------------- resultados do trabalho em segundo plano
     if (accountBackend != consoleAccount->revision()) {
@@ -1835,20 +1842,18 @@ int run(int argc, char** argv) {
         else if (settingsRow == 12) {settings.videoFill=!settings.videoFill;boot_event("info","settings.fit","fill=%d; geometry/UV only, no display or atlas recreation",settings.videoFill);}
         if (changed) saveSettings();
       }
-      if (in.hit(Input::B)) { screen = HOME; railFocus = true; railSel = 6; }
+      if (in.hit(Input::B)) { screen = HOME; railFocus = true; railSel = 4; }
     } else if ((screen == HOME || screen == NAV || screen == SEARCH) && railFocus) {
       if (in.hit(Input::UP) && railSel > 0) railSel--;
-      if (in.hit(Input::DOWN) && railSel < 7) railSel++;
+      if (in.hit(Input::DOWN) && railSel < 5) railSel++;
       if (in.hit(Input::RIGHT) || in.hit(Input::B)) railFocus = false;
       if (in.hit(Input::A)) {
-        if (screen != HOME && railSel >= 2 && railSel <= 4) { goHome(); railFocus = true; }
+        if (screen != HOME && railSel == 2) { goHome(); railFocus = true; }
         if (railSel == 0) goHome();
         else if (railSel == 1) { if (screen == SEARCH) railFocus = false; else openSearch(); }
-        else if (railSel == 2) openNav("subscriptions");
-        else if (railSel == 3) openNav("library");
-        else if (railSel == 4) openNav("music", "", "", true);
-        else if (railSel == 5) { phonePanel = true; }
-        else if (railSel == 6) { screen = SETTINGS; railFocus = false; nestInfoAt = 0; accountAt = 0; }
+        else if (railSel == 2) openNav("music_library", "", "", true);
+        else if (railSel == 3) { phonePanel = true; }
+        else if (railSel == 4) { screen = SETTINGS; railFocus = false; nestInfoAt = 0; accountAt = 0; }
         else quit = true;
       }
     } else if (screen == HOME) {
@@ -2358,19 +2363,19 @@ int run(int argc, char** argv) {
         gfx::rect(g, 0, 0, rw, ui::H, ui::alpha(ui::BG, 0.96f * railOpen), 0);
         gfx::hgrad(g, rw - 1, 0, 200, ui::H, ui::alpha(ui::BG, 0.96f * railOpen), ui::alpha(ui::BG, 0));
       }
-      const char* names[] = {tr(K::Home), tr(K::Search), tr(K::Subscriptions), tr(K::Library), tr(K::Music), tr(K::Phone), tr(K::Settings), tr(K::Exit)};
+      const char* names[] = {tr(K::Home), tr(K::Search), tr(K::Library), tr(K::Phone), tr(K::Settings), tr(K::Exit)};
       int page = railPage();
-      for (int i = 0; i < 8; i++) {
+      for (int i = 0; i < 6; i++) {
         float y = 142 + i * 68;
         bool f = railFocus && railSel == i, act = i == page;
         if (f) gfx::rect(g, 30, y - 24, 52 + (railExtra-32) * railOpen, 48, rgb(0xffffff), 24);
         else if (act) gfx::rect(g, 30, y - 24, 52, 48, ui::alpha(rgb(0xffffff), 0.1f), 24);
         if (act && !f) gfx::vgrad(g, 16, y - 12, 4, 24, ui::A1, ui::A2, 2);
         Color ic = f ? ui::INK : act ? ui::TEXT : ui::MUTED;
-        const int symbols[] = {0,1,7,6,5,2,3,4};
+        const int symbols[] = {0,1,6,2,3,4};
         icon(g, symbols[i], 56, y, ic, f ? rgb(0xffffff) : act ? ui::mix(ui::BG, rgb(0xffffff), 0.1f) : ui::BG);
         if (railOpen > 0.05f) gfx::text(g, ui::F_BODY, names[i], 94, y - 12, ui::alpha(f ? ui::INK : ui::TEXT, railOpen));
-        if (i == 5) gfx::rect(g, 66, y - 18, 9, 9, !castWho.empty() ? rgb(0x34c759) : remoteOnline ? rgb(0xd4d4d8) : ui::FAINT, 4.5f);
+        if (i == 3) gfx::rect(g, 66, y - 18, 9, 9, !castWho.empty() ? rgb(0x34c759) : remoteOnline ? rgb(0xd4d4d8) : ui::FAINT, 4.5f);
       }
     }
 

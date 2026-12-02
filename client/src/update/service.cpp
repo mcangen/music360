@@ -71,7 +71,8 @@ void Service::check() {
             (store->accept(r.body,s.body,error) || error=="version"))break;
         if(stop)return;
     }
-    if(stop || staged)return;
+    // Music360: solo reglas de YouTube firmadas; el app.json de Tube360 instalaría Tube360 encima.
+    if(stop || staged || true)return;
     Manifest m;AppUpdate app(dir,publicKeyHex);
     bool authenticated=false,missing=true;
     string candidateBytes,candidateSig;

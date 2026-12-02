@@ -56,7 +56,7 @@ def clean_xex(build, converter, app_name, stem="tube360"):
     read_file(converter)
     with tempfile.TemporaryDirectory(prefix="tube360-package-") as directory:
         stage = Path(directory)
-        command = [sys.executable, str(converter), "--title-id", "0x58545542",
+        command = [sys.executable, str(converter), "--title-id", "0x4D553336",
                    "--title-name", app_name, "--version", "1.0.0.0",
                    str(stage / "tube360.elf"), str(stage / "default.xex")]
         (stage / "tube360.elf").write_bytes(elf)
@@ -196,7 +196,7 @@ def main():
     revision = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
     manifest = {
         "version": args.version, "source_commit": revision,
-        "title_name": app_name, "title_id": "0x58545542", "xex_version": "1.0.0.0",
+        "title_name": app_name, "title_id": "0x4D553336", "xex_version": "1.0.0.0",
         "source_dirty": bool(subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain"])),
         "build_xex_sha256": digest(original), "packaged_xex_sha256": digest(executable),
         "layout": "launcher+app", "test_only": args.test_package,

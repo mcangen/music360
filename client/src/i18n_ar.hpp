@@ -26,7 +26,7 @@ inline const char* arabic(Key key) {
     case Key::KeyboardToggle: return "عربي / لاتيني";
     case Key::ArabicFontMissing: return "خطوط العربية مفقودة. انسخ ملفات noto-sans-arabic بجانب default.xex وtube360.xex.";
     case Key::None: return "";
-    case Key::LauncherOpening: return "Tube360 – جارٍ الفتح…";
+    case Key::LauncherOpening: return "Music360 – جارٍ الفتح…";
     case Key::UpdateAvailable: return "تحديث · ";
     case Key::Updates: return "تحديثات التطبيق";
     case Key::UpdateInstalled: return "المثبت · ";
@@ -35,8 +35,8 @@ inline const char* arabic(Key key) {
     case Key::UpdateCheckFailed: return "تعذّر فحص التحديثات. اضغط X للمحاولة.";
     case Key::UpdateDownload: return "تحديث";
     case Key::UpdateDownloading: return "جارٍ التنزيل والتحقق…";
-    case Key::UpdateNextStart: return "سيُثبّت التحديث عند فتح Tube360 مجددًا.";
-    case Key::UpdateReady: return "التحديث جاهز · أعد فتح Tube360";
+    case Key::UpdateNextStart: return "سيُثبّت التحديث عند فتح Music360 مجددًا.";
+    case Key::UpdateReady: return "التحديث جاهز · أعد فتح Music360";
     case Key::UpdateFailed: return "تعذّر التحقق أو الحفظ. حاول مجددًا.";
     case Key::UpdateSetup: return "ثبّت حزمة التطبيق كاملة لتفعيل التحديثات.";
     case Key::ServerOriginal: return "الخادم · أصلي";
@@ -334,7 +334,7 @@ inline const char* arabic(Key key) {
     case Key::DNSFailed: return "فشل DNS. تحقق من إعدادات DNS للشبكة.";
     case Key::NetworkFailed: return "لا يوجد اتصال. تحقق من الكابل أو شبكة Wi-Fi.";
     case Key::YouTubeRefused: return "رفض YouTube الطلب. حاول لاحقًا.";
-    case Key::StartupTitle: return "تعذّر بدء Tube360";
+    case Key::StartupTitle: return "تعذّر بدء Music360";
     case Key::StartupSDL: return "فشلت تهيئة وحدة التحكم أو الصوت.";
     case Key::StartupVideo: return "فشلت تهيئة الفيديو أو معالج الرسومات.";
     case Key::StartupFonts: return "خطوط مفقودة أو غير صالحة:";
