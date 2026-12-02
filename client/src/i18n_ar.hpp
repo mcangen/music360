@@ -65,6 +65,7 @@ inline const char* arabic(Key key) {
     case Key::AudioJapanese: return "اليابانية";
     case Key::AudioUnknown: return "مسار الصوت";
     case Key::Home: return "الرئيسية";
+    case Key::Explore: return "استكشاف";
     case Key::Search: return "بحث";
     case Key::Phone: return "الهاتف";
     case Key::Settings: return "الإعدادات";

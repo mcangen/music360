@@ -43,7 +43,8 @@ struct Navigation {
   std::string actionPath, lyrics, lyricsId;
   std::vector<std::string> lyricLines; int lyricScroll = 0;
   std::vector<NavItem> queue;
-  std::string nowId, nowImage, nowTitle, nowArtist, nowError, noLyrics;
+  std::string nowId, nowImage, nowTitle, nowArtist, nowError, noLyrics, nowTitleShort, nowArtistShort, barTitle, barArtist;
+  bool queueOpen = false;  // Music360: panel de la cola en el reproductor (como la letra)
   std::vector<std::string> nextTitles;
   K nowErrorKey = K::None;
   int nowSel = 0, nowZone = 0, menuSel = 0;
@@ -139,11 +140,11 @@ struct Navigation {
         if (p.musicHome()) {
           if (p.shelves.empty() || (i && item.section != p.items[i-1].section)) {
             const std::string heading = item.section.empty() ? i18n::get(lang, K::Music) : item.section;
-            p.shelves.push_back({(int)i, (int)i, (int)i, gfx::ellipsize(g, ui::F_KEY, heading, 1056)});
+            p.shelves.push_back({(int)i, (int)i, (int)i, gfx::ellipsize(g, ui::F_H2, heading, ui::W-200)});
           }
           p.shelves.back().end = (int)i + 1;
-          item.titleLines = {gfx::ellipsize(g, ui::F_SMALL, item.title, 140)};
-          item.byline = gfx::ellipsize(g, ui::F_TINY, item.channel, 140);
+          item.titleLines = {gfx::ellipsize(g, ui::F_CARD, item.title, homeArt())};
+          item.byline = gfx::ellipsize(g, ui::F_SMALL, item.channel, homeArt());
           continue;
         }
         float width = std::floor((ui::W-200-(ui::columns(4)-1)*24)/ui::columns(4));
@@ -201,6 +202,10 @@ struct Navigation {
       else gfx::image(g, s->tex, x, y, w, h, radius, {1,1,1,1}, crop);
     } else gfx::rect(g, x, y, w, visibleH, ui::SURFACE2, radius);
   }
+  static float homeArt() { return ui::large ? 128 : 148; }
+  // Music360: fondo de M360, un velo violeta que se funde con el negro.
+  static void musicBackdrop(gfx::Gfx& g) { gfx::vgrad(g, 96, 0, ui::W-96, 300, rgb(0x241d2b), ui::BG); }
+  static void circle(gfx::Gfx& g, float cx, float cy, float r, Color c) { gfx::rect(g, cx - r, cy - r, r * 2, r * 2, c, r); }
   static K titleKey(const NavPage& p) {
     if (p.kind == "local_later") return K::LocalLater;
     if (p.kind == "local_history") return K::LocalHistory;
@@ -232,13 +237,21 @@ struct Navigation {
         gfx::vgrad(g, 96, 0, Thumbs::bannerWidth, Thumbs::bannerHeight, {0,0,0,0.10f}, ui::BG);
       }
     }
-    if (p.music && !home) gfx::hgrad(g, 96, 0, 1184, 224, rgb(0x32161f), ui::BG);
+    if (p.music) musicBackdrop(g);
     float tx = 136;
     if (!home && !p.image.empty()) { artwork(g, thumbs, worker, p.image, frame, tx, p.music ? 46 : 28, p.music ? 86 : 72, p.music ? 86 : 72, true, p.kind == "channel" || p.kind == "artist"); tx += p.music ? 110 : 96; }
 
     int titleFont = p.music && !p.musicHome() ? ui::F_HERO : ui::F_BIG;
-    gfx::textBox(g, titleFont, p.displayTitle.empty() ? tr(titleKey(p)) : p.displayTitle, tx, p.music && !home ? 42 : 28, home ? (ui::narrow ? 150 : 480) : ui::W-tx-64, ui::TEXT);
-    if (home && !p.musicLabel.empty()) gfx::textBox(g, ui::F_TINY, p.musicLabel, ui::narrow ? 300 : tx, ui::narrow ? 32 : 69, ui::W-(ui::narrow ? 300 : tx)-64, ui::MUTED);
+    if (home) {
+      // Music360: la caja de búsqueda de M360 ocupa el lugar del título; Y la abre.
+      float pw = std::min(520.f, ui::W-136-64);
+      Color pill = ui::mix(ui::BG, rgb(0xffffff), 0.09f);
+      gfx::rect(g, 136, 24, pw, 48, pill, 24);
+      icon(g, 1, 166, 48, ui::MUTED, pill);
+      gfx::textBox(g, ui::F_BODY, gfx::ellipsize(g, ui::F_BODY, tr(K::MusicSearch), pw-150), 194, 36, pw-150, ui::MUTED);
+      hint(g, 136+pw-52, 36, "Y", XY, "");
+      if (!p.musicLabel.empty() && !ui::narrow) gfx::textBox(g, ui::F_TINY, p.musicLabel, 136+pw+20, 42, ui::W-136-pw-84, ui::MUTED);
+    } else gfx::textBox(g, titleFont, p.displayTitle.empty() ? tr(titleKey(p)) : p.displayTitle, tx, p.music ? 42 : 28, ui::W-tx-64, ui::TEXT);
     if (!home) gfx::text(g, ui::F_CHAN, p.displaySub, tx, p.music ? 103 : 82, ui::MUTED);
     bool channel = p.kind == "channel", playlist = p.kind == "playlist" || p.kind == "album" || p.kind == "music_playlist" || p.kind == "music_recent" || p.kind == "later" || p.kind == "radio";
     if (channel || playlist) {
@@ -256,12 +269,20 @@ struct Navigation {
       const K musicTabs[] = {K::Home,K::Charts,K::Mixes};
       const K searchTabs[] = {K::AllResults,K::Videos,K::Channel};
       const K songTabs[] = {K::AllResults,K::Songs,K::Albums,K::Artists};
-      int count = channel || p.kind == "music_search" ? 4 : 3; float x = home && !ui::narrow ? 650 : 136;
-      float tabY = home ? (ui::narrow ? 88 : 32) : p.music ? 166 : 120;
+      int count = channel || p.kind == "music_search" ? 4 : 3; float x = 136;
+      float tabY = home ? 88 : p.music ? 166 : 120;
       for (int i = 0; i < count; i++) {
         K key = channel ? channelTabs[i] : p.kind == "music" ? musicTabs[i] : p.kind == "music_search" ? songTabs[i] : searchTabs[i];
-        float w = gfx::textWidth(g, ui::F_KEY, tr(key)) + 40;
         bool active = i == p.tabSel, focus = contentFocus && active && p.zone == 1;
+        if (p.music) {
+          float w = gfx::textWidth(g, ui::F_CARD, tr(key)) + 36;
+          if (focus) gfx::rect(g, x - 3, tabY - 3, w + 6, 44, ui::A1, 12);
+          gfx::rect(g, x, tabY, w, 38, active ? ui::TEXT : ui::alpha(rgb(0xffffff), 0.1f), 10);
+          gfx::text(g, ui::F_CARD, tr(key), x + w / 2, tabY + 9, active ? ui::INK : ui::TEXT, 1);
+          x += w + 10;
+          continue;
+        }
+        float w = gfx::textWidth(g, ui::F_KEY, tr(key)) + 40;
         gfx::rect(g, x, tabY, w, 42, focus ? ui::TEXT : active ? ui::SURFACE2 : ui::BG, 23);
         gfx::text(g, ui::F_KEY, tr(key), x + w / 2, tabY + 11, focus ? ui::INK : ui::TEXT, 1);
         if (active && !focus) gfx::hgrad(g, x + 20, tabY + 43, w - 40, 3, ui::A1, ui::A2, 1.5f);
@@ -288,21 +309,29 @@ struct Navigation {
     if (p.zone == 3) for (int row=0; row<p.gridRow(); ++row) want += p.rows[row].shorts ? shortRowH : rowH;
     p.scroll += (want - p.scroll) * 0.24f;
     if (home) {
-      int shelfCount=ui::large ? 2 : 3, shelfColumns=ui::narrow ? 4 : ui::large ? 5 : 7;
+      // Music360: dos estanterías con las tarjetas de M360; el foco es un velo claro con borde blanco en la portada.
+      const float art = homeArt(), gap = 20, shelfH = art + (ui::large ? 108 : 92);
+      const float cardTitle = g.fonts[ui::F_CARD].lineH, cardSub = g.fonts[ui::F_SMALL].lineH;
+      int shelfCount = 2, shelfColumns = std::max(3, (int)((ui::W - 136 - 24 + gap) / (art + gap)));
       int firstShelf = std::max(0, p.shelf-shelfCount+1);
       for (int row = firstShelf; row < std::min(firstShelf+shelfCount, (int)p.shelves.size()); row++) {
         const auto& shelf = p.shelves[row];
-        float y = (ui::narrow ? 150 : 99) + (row-firstShelf)*(ui::large ? 216 : 184);
-        gfx::text(g, ui::F_KEY, shelf.title, 136, y, ui::TEXT);
+        float y = 142 + (row-firstShelf)*shelfH, ay = y + 40;
+        gfx::text(g, ui::F_H2, shelf.title, 136, y, ui::TEXT);
         int first = std::max(shelf.first, shelf.selected-shelfColumns+1);
+        if (first > shelf.first) gfx::text(g, ui::F_H2, "<", ui::W-96, y, ui::MUTED, 1);
+        if (first + shelfColumns < shelf.end) gfx::text(g, ui::F_H2, ">", ui::W-64, y, ui::TEXT, 1);
         for (int i = first; i < std::min(shelf.end, first+shelfColumns); i++) {
-          const auto& item = p.items[i]; float x = 136 + (i - first) * 155;
+          const auto& item = p.items[i]; float x = 136 + (i - first) * (art + gap);
           bool f = contentFocus && p.zone == 3 && i == p.sel;
-          if (f) gfx::rect(g, x - 4, y + 26, 118, 118, ui::TEXT, 9);
-          artwork(g, thumbs, worker, item.image, frame, x, y + 30, 110, 110, true);
-          memberBadge(g, item.members, lang, x + 5, y + 35);
-          gfx::textBox(g, ui::F_SMALL, item.titleLines[0], x, y + 143, 135, ui::TEXT);
-          gfx::textBox(g, ui::F_TINY, item.byline, x, y + (ui::large ? 178 : 163), 135, ui::MUTED);
+          if (f) {
+            gfx::rect(g, x - 8, ay - 8, art + 16, art + 24 + cardTitle + cardSub, ui::alpha(rgb(0xffffff), 0.1f), 12);
+            gfx::rect(g, x - 3, ay - 3, art + 6, art + 6, ui::TEXT, 10);
+          }
+          artwork(g, thumbs, worker, item.image, frame, x, ay, art, art, true);
+          memberBadge(g, item.members, lang, x + 5, ay + 5);
+          gfx::textBox(g, ui::F_CARD, item.titleLines[0], x, ay + art + 8, art, ui::TEXT);
+          gfx::textBox(g, ui::F_SMALL, item.byline, x, ay + art + 10 + cardTitle, art, ui::MUTED);
         }
       }
     } else {
@@ -390,47 +419,97 @@ struct Navigation {
     for (size_t i = 0; i < queue.size(); i++) if (queue[i].id == playing.id) { current = &queue[i]; index = i; break; }
     if (current) { playing.title = current->title; playing.channel = current->channel; }
     nowImage = current && !current->image.empty() ? current->image : playing.id;
-    nowTitle = gfx::ellipsize(g, ui::F_BIG, playing.title, ui::W-(ui::narrow ? 404 : 530));
-    nowArtist = gfx::ellipsize(g, ui::F_KEY, playing.channel, ui::W-(ui::narrow ? 404 : 530));
+    nowTitle = gfx::ellipsize(g, ui::F_BIG, playing.title, ui::W-200);
+    nowArtist = gfx::ellipsize(g, ui::F_KEY, playing.channel, ui::W-200);
+    nowTitleShort = gfx::ellipsize(g, ui::F_H2, playing.title, nowCover(true));
+    nowArtistShort = gfx::ellipsize(g, ui::F_KEY, playing.channel, nowCover(true));
+    barTitle = gfx::ellipsize(g, ui::F_CARD, playing.title, ui::narrow ? 200 : 320);
+    barArtist = gfx::ellipsize(g, ui::F_SMALL, playing.channel, ui::narrow ? 200 : 320);
     nextTitles.clear();
-    for (size_t i = index + 1; i < std::min(queue.size(), index + 5); i++) nextTitles.push_back(gfx::ellipsize(g, ui::F_KEY, queue[i].title, ui::W-(ui::narrow ? 448 : 574)));
+    for (size_t i = index + 1; i < std::min(queue.size(), index + 9); i++) nextTitles.push_back(gfx::ellipsize(g, ui::F_KEY, queue[i].title, ui::W-panelX()-112));
     noLyrics = i18n::get(lang, K::NoLyrics); nowError.clear(); nowErrorKey = K::None;
   }
+  // Music360: reproductor de M360. Portada grande al centro; con la letra o la cola abiertas, la portada pasa a la
+  // izquierda y el panel ocupa la derecha. Abajo, la barra con portada pequeña, controles, tiempo y progreso.
+  static float nowCover(bool panel) { return panel ? (ui::narrow ? 240 : 300) : (ui::narrow ? 340 : 400); }
+  static float panelX() { return 80 + nowCover(true) + (ui::narrow ? 40 : 60); }
   void drawNow(gfx::Gfx& g, Thumbs& thumbs, Worker& worker, const Video& playing, double pos, double duration, bool paused, bool waiting, K error, uint64_t frame, i18n::Lang lang) {
     (void)playing;
     auto tr = [&](K k) { return i18n::get(lang, k); };
-    float contentX=ui::narrow ? 340 : 466;
-    gfx::hgrad(g, 0, 0, 620, 720, rgb(0x37151f), ui::BG);
-    gfx::text(g, ui::F_H2, tr(K::NowPlaying), 64, 40, ui::MUTED);
-    artwork(g, thumbs, worker, nowImage, frame, 64, 104, ui::narrow ? 230 : 350, ui::narrow ? 230 : 350, true);
-    gfx::textBox(g, ui::F_BIG, nowTitle, contentX, 104, ui::W-contentX-64, ui::TEXT);
-    gfx::textBox(g, ui::F_KEY, nowArtist, contentX, 158, ui::W-contentX-64, ui::MUTED);
-    if (error != nowErrorKey) { nowErrorKey = error; nowError = error == K::None ? "" : gfx::ellipsize(g, ui::F_KEY, tr(error), 714); }
-    if (error != K::None) gfx::text(g, ui::F_KEY, nowError, contentX, 210, ui::A2);
-    else if (waiting) gfx::text(g, ui::F_KEY, tr(K::Loading), contentX, 210, ui::A2);
-    else if (lyricsOpen) {
-      float y = 226;
-      if (lyricLines.empty()) gfx::text(g, ui::F_KEY, noLyrics, contentX, y, ui::MUTED);
-      for (size_t i = lyricScroll; i < std::min(lyricLines.size(), (size_t)lyricScroll + 9); i++) { gfx::textBox(g, ui::F_KEY, lyricLines[i], contentX, y, ui::W-contentX-64, ui::TEXT); y += 30; }
+    const float W = ui::W, barY = 648, cy = 684;
+    // Fondo: degradado con el color medio de la portada, como el acento de M360. Ampliar la miniatura (320x180)
+    // a pantalla completa la pixela, y desenfocar costaría una pasada más de GPU.
+    Color tint = rgb(0x3a2a55);
+    if (const auto* s = nowImage.empty() ? nullptr : thumbs.get(worker, nowImage, frame, false)) tint = s->avg;
+    tint.a = 1;
+    gfx::hgrad(g, 0, 0, W, barY, ui::mix(ui::BG, tint, 0.55f), ui::mix(ui::BG, tint, 0.22f), 0);
+    gfx::vgrad(g, 0, barY - 260, W, 260, ui::alpha(ui::BG, 0), ui::alpha(ui::BG, 0.85f));
+    float hx = hint(g, 40, 24, "B", XB, tr(K::Back));
+    hint(g, hx, 24, tr(K::BtnHorizontal), XG, tr(K::ChooseRow));
+
+    if (error != nowErrorKey) { nowErrorKey = error; nowError = error == K::None ? "" : gfx::ellipsize(g, ui::F_KEY, tr(error), W-200); }
+    const std::string& status = error != K::None ? nowError : waiting ? std::string(tr(K::Loading)) : std::string();
+    bool panel = lyricsOpen || queueOpen;
+    if (!panel) {
+      float c = nowCover(false), x = (W - c) / 2, y = 74;
+      artwork(g, thumbs, worker, nowImage, frame, x, y, c, c, true);
+      gfx::text(g, ui::F_BIG, nowTitle, W / 2, y + c + 20, ui::TEXT, 1);
+      gfx::text(g, ui::F_KEY, nowArtist, W / 2, y + c + 66, ui::MUTED, 1);
+      if (!status.empty()) gfx::text(g, ui::F_KEY, status, W / 2, y + c + 100, ui::A1, 1);
     } else {
-      gfx::text(g, ui::F_H2, tr(K::Queue), contentX, 222, ui::TEXT);
-      for (size_t n = 0; n < nextTitles.size(); n++) {
-        float y = 272 + n * 58;
-        gfx::text(g, ui::F_CHAN, std::to_string(n + 1), contentX+4, y, ui::A2);
-        gfx::textBox(g, ui::F_KEY, nextTitles[n], contentX+44, y, ui::W-contentX-108, ui::TEXT);
+      float c = nowCover(true), x = 80, y = 96, px = panelX(), pw = W - px - 64;
+      artwork(g, thumbs, worker, nowImage, frame, x, y, c, c, true);
+      gfx::textBox(g, ui::F_H2, nowTitleShort, x, y + c + 18, c, ui::TEXT);
+      gfx::textBox(g, ui::F_KEY, nowArtistShort, x, y + c + 54, c, ui::MUTED);
+      if (!status.empty()) gfx::textBox(g, ui::F_KEY, status, x, y + c + 90, c, ui::A1);
+      gfx::text(g, ui::F_H2, tr(lyricsOpen ? K::Lyrics : K::Queue), px, y, ui::TEXT);
+      if (lyricsOpen) {
+        float ly = y + 52;
+        if (lyricLines.empty()) gfx::text(g, ui::F_KEY, noLyrics, px, ly, ui::MUTED);
+        for (size_t i = lyricScroll; i < std::min(lyricLines.size(), (size_t)lyricScroll + lyricRows()); i++) {
+          gfx::textBox(g, ui::F_KEY, lyricLines[i], px, ly, pw, i == (size_t)lyricScroll ? ui::TEXT : ui::alpha(ui::TEXT, 0.82f)); ly += 34;
+        }
+      } else {
+        if (nextTitles.empty()) gfx::text(g, ui::F_KEY, tr(K::Empty), px, y + 52, ui::MUTED);
+        for (size_t n = 0; n < nextTitles.size(); n++) {
+          float ry = y + 52 + n * 54;
+          gfx::rect(g, px - 12, ry - 10, pw + 24, 46, ui::alpha(rgb(0xffffff), n % 2 ? 0.0f : 0.04f), 10);
+          gfx::text(g, ui::F_CHAN, std::to_string(n + 1), px + 6, ry + 3, ui::A1);
+          gfx::textBox(g, ui::F_KEY, nextTitles[n], px + 48, ry, pw - 48, ui::TEXT);
+        }
       }
     }
+
+    // Barra inferior
     float fraction = duration > 0 ? (float)std::clamp(pos / duration, 0.0, 1.0) : 0;
-    gfx::rect(g, 64, 516, ui::W-128, 6, ui::SURFACE2, 3);
-    if (fraction > 0) gfx::hgrad(g, 64, 516, std::max(6.f, fraction * (ui::W-128)), 6, ui::A1, ui::A2, 3);
-    gfx::text(g, ui::F_CHAN, fmtTime(pos), 64, 538, ui::MUTED); gfx::text(g, ui::F_CHAN, fmtTime(duration), ui::W-64, 538, ui::MUTED, 2);
-    const K buttons[] = {paused ? K::Resume : K::Pause,K::NextTrack,K::Lyrics,K::ShowVideo}; float x = 64;
-    for (int i = 0; i < 4; i++) {
-      float w = gfx::textWidth(g, ui::F_KEY, tr(buttons[i])) + 56;
-      gfx::rect(g, x, 592, w, 52, nowSel == i ? ui::TEXT : ui::SURFACE2, 26);
-      gfx::text(g, ui::F_KEY, tr(buttons[i]), x + w / 2, 607, nowSel == i ? ui::INK : ui::TEXT, 1); x += w + 18;
-    }
-    float hx = hint(g, 64, 677, tr(K::BtnHorizontal), XG, tr(K::ChooseRow));
-    hx = hint(g, hx, 677, "A", XA, tr(K::Open)); hint(g, hx, 677, "B", XB, tr(K::Back));
+    gfx::rect(g, 0, barY, W, 72, rgb(0x0a090b), 0);
+    gfx::rect(g, 0, barY - 3, W, 3, ui::alpha(rgb(0xffffff), 0.12f), 0);
+    if (fraction > 0) gfx::hgrad(g, 0, barY - 3, std::max(3.f, fraction * W), 3, ui::A1, ui::A2, 0);
+    artwork(g, thumbs, worker, nowImage, frame, 28, cy - 24, 48, 48, true);
+    gfx::textBox(g, ui::F_CARD, barTitle, 90, cy - 22, ui::narrow ? 200 : 320, ui::TEXT);
+    gfx::textBox(g, ui::F_SMALL, barArtist, 90, cy + 2, ui::narrow ? 200 : 320, ui::MUTED);
+    auto control = [&](int index, float x, bool on, auto&& shape) {
+      bool f = nowSel == index;
+      if (f) circle(g, x, cy, 22, ui::TEXT);
+      shape(x, f ? ui::INK : on ? ui::A1 : ui::TEXT);
+    };
+    // 0 reproducir/pausa, 1 siguiente, 2 letra, 3 cola: el orden de izquierda a derecha es el de ←/→.
+    float playX = W / 2 - 36;
+    if (nowSel == 0) circle(g, playX, cy, 31, ui::A1);
+    circle(g, playX, cy, 27, ui::TEXT);
+    if (paused) gfx::triangle(g, playX - 7, cy - 11, playX - 7, cy + 11, playX + 12, cy, ui::INK);
+    else { gfx::rect(g, playX - 9, cy - 10, 6, 20, ui::INK, 2); gfx::rect(g, playX + 3, cy - 10, 6, 20, ui::INK, 2); }
+    control(1, W / 2 + 36, false, [&](float x, Color c) {
+      gfx::triangle(g, x - 9, cy - 9, x - 9, cy + 9, x + 5, cy, c); gfx::rect(g, x + 5, cy - 9, 3, 18, c, 1);
+    });
+    control(2, W - 108, lyricsOpen, [&](float x, Color c) {
+      gfx::rect(g, x - 10, cy - 8, 20, 3, c, 1.5f); gfx::rect(g, x - 10, cy - 1, 14, 3, c, 1.5f); gfx::rect(g, x - 10, cy + 6, 17, 3, c, 1.5f);
+    });
+    control(3, W - 56, queueOpen, [&](float x, Color c) {
+      gfx::rect(g, x - 11, cy - 8, 14, 3, c, 1.5f); gfx::rect(g, x - 11, cy - 2, 14, 3, c, 1.5f); gfx::rect(g, x - 11, cy + 4, 8, 3, c, 1.5f);
+      gfx::triangle(g, x + 4, cy + 1, x + 4, cy + 10, x + 11, cy + 5.5f, c);
+    });
+    gfx::text(g, ui::F_SMALL, fmtTime(pos) + " / " + fmtTime(duration), W - 146, cy - g.fonts[ui::F_SMALL].lineH / 2, ui::MUTED, 2);
   }
+  static int lyricRows() { return 13; }
 };

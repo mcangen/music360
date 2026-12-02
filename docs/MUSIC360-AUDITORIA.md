@@ -64,3 +64,17 @@ Si el autor quiere otra cosa (por ejemplo, un canal de reglas o de informes para
 4. **Fase 6.** `lyrics.hpp` de M360 con el reloj `pl.position()`; ajuste `lyrics = youtube|lrclib`.
 5. **Fase 7.** Separar `music::Player` de `player::Player` y borrar lo que quede sin llamadas.
 6. **Fase 8.** Solo en consola real.
+
+## Estado de la Fase 4 (2026-12-01)
+
+Hecho, sin copiar código de M360 (solo su aspecto: colores, medidas y disposición), así que Music360 sigue siendo MIT:
+
+- Paleta de M360 en `ui::` (fondo violeta casi negro, acento naranja).
+- Barra lateral con el logo; Inicio, Buscar, Explorar (pestaña Listas de éxitos), Biblioteca, Teléfono, Configuración, Salir.
+- Inicio: caja de búsqueda, pestañas como chips y dos estanterías de tarjetas de 148 px con foco claro.
+- Reproductor: portada grande, fondo con el color medio de la portada, barra inferior con controles
+  (reproducir, siguiente, letra, cola) y panel de cola o letra a la derecha. «Mostrar vídeo» ya no está.
+- Capturas de PC en `docs/capturas/`.
+
+Pendiente para la Fase 6: la barra de reproducción fija mientras se navega (hoy B en el reproductor para la música),
+anterior, aleatorio, repetir y me gusta. Sin probar visualmente: Biblioteca (necesita iniciar sesión) y 4:3.
