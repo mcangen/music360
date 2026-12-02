@@ -885,12 +885,14 @@ int run(int argc, char** argv) {
   rebuildCats();
 
   enum Screen { HOME, SEARCH, PLAYER, SETTINGS, NAV } screen = HOME;
+  bool bgMusic = false;  // Music360: la música sigue sonando fuera del reproductor, con la barra abajo
   Screen navReturn = HOME, searchBack = HOME; bool searchMusic = true, navReturnRail = false;  // Music360: búsqueda de música
   int zone = 0;  // 0 grade, 1 categorias
   float scroll = 0; static float selAnim[600] = {};
   bool railFocus = false; int railSel = 0; float railOpen = 0;
   PlayerExtras extras; extras.init();
   sponsorblock::Worker sponsorWorker; sponsorWorker.init();
+  lyrics::Worker lyricsWorker; lyricsWorker.init();
   sponsorblock::Playback sponsors; sponsorblock::UI sponsorUI;
   std::vector<std::string> commentLines; int commentIndex=-1;
   PlayerText commentAuthor, commentMeta; std::string commentPosition;
@@ -1016,6 +1018,7 @@ int run(int argc, char** argv) {
     control.add(j);
   };
   auto startVideo = [&](const Video& v, double t, bool fromRemote, std::string track = {}) {
+    bgMusic = false;  // abrir algo lleva al reproductor; la cola en segundo plano usa startQueued
     bool localOpening=v.id!=playing.id || screen!=PLAYER;
     if(localOpening){recordLocal();localUI.checkpoint=SDL_GetTicks()+30000;}
     ++playerPositionRevision;
@@ -1060,6 +1063,12 @@ int run(int argc, char** argv) {
     seekHold.cancel();
     screen = PLAYER; playerUI.reset(SDL_GetTicks());
   };
+  // Music360: la cola avanza sin sacar al usuario de la pantalla en la que está.
+  auto startQueued = [&](const Video& v) {
+    Screen keep = screen; bool bg = bgMusic;
+    startVideo(v, 0, false);
+    if (bg) { screen = keep; bgMusic = true; }
+  };
   auto requestVideo = [&](const Video& v,double t=0) {
     bool localPage=(screen==NAV && !nav.pages.empty() && (nav.page().kind=="local_later" || nav.page().kind=="local_history")) ||
         (screen==HOME && !inResults && (cats[cat].kind=="local_later" || cats[cat].kind=="local_history"));
@@ -1090,7 +1099,8 @@ int run(int argc, char** argv) {
     pl.halt();
     if (videoTex.set) { gfx::videoDestroy(g, videoTex); videoTex = {}; }
     ratePanel = sleepPanel = false; playerUI.panel = PlayerUI::NONE; playerUI.options = false; nextAt = 0;
-    screen = backTo == PLAYER ? HOME : backTo; };
+    if (!bgMusic) screen = backTo == PLAYER ? HOME : backTo;
+    bgMusic = false; };
   // Live pausada não continua de onde parou: o ffmpeg do servidor para junto, e a janela de algumas lives no YouTube
   // tem só 30 s. Continuar abre de novo perto do ao vivo.
   auto resumeLive = [&]() { livePaused = false; startVideo(playing, 0, playerFromRemote); };
@@ -1136,7 +1146,18 @@ int run(int argc, char** argv) {
     if (screen == SEARCH) screen = searchBack;
     openNav(searchMusic ? "music_search" : "search", "", q, searchMusic, searchMusic ? yt::search::Filters{} : searchUI.filters);
   };
-  auto goHome = [&]() { nav.pages.clear(); nav.musicSession = false; inResults = false; zone = 0; scroll = 0; railFocus = false; screen = HOME; };
+  auto goHome = [&]() { nav.pages.clear(); if (!bgMusic) nav.musicSession = false; inResults = false; zone = 0; scroll = 0; railFocus = false; screen = HOME; };
+  auto musicNext = [&]() {
+    if (!nav.localQueue) { if (!nav.busy) nav.action(navWorker, "/api/nav/transport?action=next"); return; }
+    size_t next = nav.queueIndex + 1;
+    if (next >= nav.queue.size()) { if (nav.repeat != 1 || nav.queue.empty()) return; next = 0; }
+    nav.queueIndex = next; startQueued(nav.queue[next].video());
+  };
+  auto musicPrevious = [&]() {
+    // Como M360: pasados 5 s vuelve al principio de la canción; antes, a la anterior.
+    if (pl.position() > 5 || !nav.localQueue || nav.queueIndex == 0 || nav.queueIndex >= nav.queue.size()) { startQueued(playing); return; }
+    --nav.queueIndex; startQueued(nav.queue[nav.queueIndex].video());
+  };
   uint64_t musicTokenRevision = ~uint64_t(0);
   bool musicAccountActive = false;
   std::string musicAccess;
@@ -1365,24 +1386,31 @@ int run(int argc, char** argv) {
             else nav.action(navWorker, "/api/nav/transport?action=stop");
           }
           else {
-            nav.queue = std::move(queue.items); nav.nowId.clear(); nav.ownsQueue = true;
+            nav.queue = std::move(queue.items); nav.nowId.clear(); nav.ownsQueue = true; nav.shuffle = false; nav.unshuffled.clear();
             nav.localQueue = r.catalog || r.localAccount; nav.queueIndex = 0;
             if (nav.localQueue && !nav.queue.empty()) {
               for (size_t i = 0; i < nav.queue.size(); ++i) if (nav.queue[i].id == nav.queueStart) nav.queueIndex = i;
               startVideo(nav.queue[nav.queueIndex].video(),0,false);
             }
           }
-          nav.nowSel = 0; nav.lyrics.clear(); nav.lyricsId.clear(); nav.lyricLines.clear(); nav.lyricScroll = 0;
+          nav.nowSel = 3; nav.lyrics.clear(); nav.lyricsId.clear(); nav.lyricLines.clear(); nav.lyricScroll = 0; nav.syncedLines.clear();
         } else if (r.key.rfind("/api/nav/lyrics?", 0) == 0) {
           if (screen == PLAYER && r.key == "/api/nav/lyrics?id=" + playing.id) {
             auto fields = net::split(r.feed.title.substr(0, r.feed.title.find('\n')), '\t');
             nav.lyrics = fields.size() > 1 ? fields[1] : "";
+            nav.lyricsSource = nav.lyrics.empty() && !nav.lrclibPlain.empty() ? "LRCLIB" : "YouTube Music";
+            if (nav.lyrics.empty()) nav.lyrics = nav.lrclibPlain;
+            nav.lyricsLoading = false;
             nav.lyricLines = nav.lyrics.empty() ? std::vector<std::string>{} : gfx::wrap(g, ui::F_KEY, nav.lyrics, ui::W-MusicNavigation::panelX()-64, 200); nav.lyricScroll = 0;
           }
         } else if (r.key.find("action=subscribe") != std::string::npos && ok && !nav.pages.empty()) {
           for (auto& p : nav.pages) if (r.key.find("id=" + p.channelId + "&") != std::string::npos && !p.channelId.empty()) p.subscribed = r.key.find("value=1") != std::string::npos;
         } else if (r.key.find("action=later") != std::string::npos && ok) { toast = tr(K::AddedLater); toastUntil = now + 3500; nav.menu = false; }
         if (r.key == "/api/nav/transport?action=stop") { nav.cancelQueue = false; nav.ownsQueue = false; }
+        if (!ok && r.key.rfind("/api/nav/lyrics?", 0) == 0) {
+          nav.lyricsLoading = false;
+          if (!nav.lrclibPlain.empty()) { nav.lyricsSource = "LRCLIB"; nav.lyricLines = gfx::wrap(g, ui::F_KEY, nav.lrclibPlain, ui::W-MusicNavigation::panelX()-64, 200); }
+        }
         if (!ok) {
           if (r.key.rfind("/api/nav/play?", 0) == 0) nav.musicSession = nav.musicNow = false;
           auto fields = net::split(r.feed.title.substr(0, r.feed.title.find('\n')), '\t');
@@ -1493,8 +1521,25 @@ int run(int argc, char** argv) {
       }
     }
 
-    if (screen == PLAYER && nav.musicSession) {
+    if ((screen == PLAYER || bgMusic) && nav.musicSession) {
       nav.prepareNow(g, playing, settings.lang);
+    }
+    // Music360: letras. Con el panel abierto, cada canción pide la suya: LRCLIB (con tiempos) y, según el ajuste,
+    // YouTube Music, que a este cliente solo le da el texto sin tiempos.
+    if (screen == PLAYER && nav.musicNow && nav.lyricsOpen && nav.lyricsId != playing.id && (settings.lyrics != 1 || !nav.busy)) {
+      nav.lyricsId = playing.id; nav.lyrics.clear(); nav.lyricLines.clear(); nav.syncedLines.clear(); nav.lrclibPlain.clear();
+      nav.lyricsSource.clear(); nav.lyricScroll = 0; nav.lyricsLoading = true;
+      if (settings.lyrics == 1) nav.action(navWorker, "/api/nav/lyrics?id=" + playing.id);
+      else lyricsWorker.select(playing.id, playing.title, playing.channel, playing.dur > 0 ? playing.dur : pl.duration);
+    }
+    if (lyrics::Result found; lyricsWorker.poll(found) && found.id == nav.lyricsId) {
+      nav.lrclibPlain = found.plain;
+      if (found.synced) { nav.setSynced(g, std::move(found.lines)); nav.lyricsSource = "LRCLIB"; nav.lyricsLoading = false; }
+      else if (settings.lyrics == 0 && !nav.busy) nav.action(navWorker, "/api/nav/lyrics?id=" + playing.id);
+      else {
+        nav.lyricsLoading = false;
+        if (!found.plain.empty()) { nav.lyricsSource = "LRCLIB"; nav.lyricLines = gfx::wrap(g, ui::F_KEY, found.plain, ui::W-MusicNavigation::panelX()-64, 200); }
+      }
     }
     searchUI.update(g,query,recent,settings.lang,screen==SEARCH && !searchMusic && !searchUI.filterOpen);
     if (screen==NAV && !nav.pages.empty() && nav.page().kind=="search") {
@@ -1528,6 +1573,13 @@ int run(int argc, char** argv) {
     auto commentPanel=display::commentsPanel(ui::W,g.fonts[ui::F_H2].lineH,g.fonts[ui::F_SMALL].lineH,g.fonts[ui::F_BODY].lineH);
     int optionCount = behindLive ? PlayerUI::COUNT : PlayerUI::EDGE;
     if (playerUI.selected >= optionCount) playerUI.selected = PlayerUI::CHANNEL;
+    // Music360: con la música sonando fuera del reproductor, X pausa, LB/RB cambian de canción y View vuelve al reproductor.
+    if (bgMusic && !shutdownAt && (screen == NAV || screen == SEARCH || screen == SETTINGS || screen == HOME)) {
+      if (screen != SEARCH && in.hit(Input::X) && (!pl.waiting() || pl.paused)) pl.setPaused(!pl.paused);
+      if (in.hit(Input::LB)) musicPrevious();
+      if (in.hit(Input::RB)) musicNext();
+      if (in.hit(Input::BACK)) { bgMusic = false; backTo = screen; screen = PLAYER; nav.musicNow = true; playerUI.reset(now); }
+    }
     if (shutdownAt) {
       if (now >= shutdownAt) {
         if (powerDownXbox()) quit = true;
@@ -1816,7 +1868,7 @@ int run(int argc, char** argv) {
           g.rtlText = i18n::rtl(settings.lang);
           rebuildCats(); scroll = 0; toast.clear();
         } else if (settingsRow == 6) { sleepChoice = (sleepChoice + direction + 8) % 8; applySleep(); changed = false; }
-        else if (settingsRow == 7) settings.hideShorts = !settings.hideShorts;
+        else if (settingsRow == 7) settings.lyrics = (settings.lyrics + direction + 3) % 3;
         else if (settingsRow == 8) settings.errorReports = !settings.errorReports;
         else if (settingsRow == 9) {
           const int heights[]={480,720,1080};
@@ -1913,24 +1965,32 @@ int run(int argc, char** argv) {
         nestSkip = true; toast = tr(K::MusicSpeakerFallback); toastUntil = now + 5000;
         startVideo(playing, pl.position(), playerFromRemote);
       }
-      if (in.hit(Input::UP) && nav.lyricsOpen && nav.lyricScroll > 0) nav.lyricScroll--;
-      if (in.hit(Input::DOWN) && nav.lyricsOpen && nav.lyricScroll + MusicNavigation::lyricRows() < (int)nav.lyricLines.size()) nav.lyricScroll++;
+      bool plainLyrics = nav.lyricsOpen && nav.syncedLines.empty();  // la sincronizada se desplaza sola
+      if (in.hit(Input::UP) && plainLyrics && nav.lyricScroll > 0) nav.lyricScroll--;
+      if (in.hit(Input::DOWN) && plainLyrics && nav.lyricScroll + MusicNavigation::lyricRows() < (int)nav.lyricLines.size()) nav.lyricScroll++;
       if (in.hit(Input::LEFT) && nav.nowSel > 0) nav.nowSel--;
-      if (in.hit(Input::RIGHT) && nav.nowSel < 3) nav.nowSel++;
+      if (in.hit(Input::RIGHT) && nav.nowSel < 7) nav.nowSel++;
+      if (in.hit(Input::X) && (!pl.waiting() || pl.paused)) pl.setPaused(!pl.paused);
+      if (in.hit(Input::LB)) musicPrevious();
+      if (in.hit(Input::RB)) musicNext();
       if (in.hit(Input::A)) {
-        if (nav.nowSel == 0 && (!pl.waiting() || pl.paused)) pl.setPaused(!pl.paused);
-        else if (nav.nowSel == 1 && !nav.busy) {
-          if (nav.localQueue) {
-            if (nav.queueIndex+1 < nav.queue.size()) { ++nav.queueIndex; startVideo(nav.queue[nav.queueIndex].video(),0,false); }
-            else stopVideo();
-          } else nav.action(navWorker, "/api/nav/transport?action=next");
+        if (nav.nowSel == 0) {
+          if (!account.signedIn()) { toast = tr(K::RateSignIn); toastUntil = now + 3500; }
+          else control.add({5, "/api/video/" + playing.id + "/rate?r=" + (likeState == "LIKE" ? "none" : "like"), 0});
         }
-        else if (nav.nowSel == 2) {
-          nav.lyricsOpen = !nav.lyricsOpen; nav.queueOpen = false;
-          if (nav.lyricsOpen && nav.lyricsId != playing.id && !nav.busy) { nav.lyricsId = playing.id; nav.lyrics.clear(); nav.lyricLines.clear(); nav.action(navWorker, "/api/nav/lyrics?id=" + playing.id); }
-        } else if (nav.nowSel == 3) { nav.queueOpen = !nav.queueOpen; nav.lyricsOpen = false; }  // Music360: cola, no vídeo
+        else if (nav.nowSel == 1) nav.toggleShuffle();
+        else if (nav.nowSel == 2) musicPrevious();
+        else if (nav.nowSel == 3 && (!pl.waiting() || pl.paused)) pl.setPaused(!pl.paused);
+        else if (nav.nowSel == 4) musicNext();
+        else if (nav.nowSel == 5) nav.repeat = (nav.repeat + 1) % 3;
+        else if (nav.nowSel == 6) { nav.lyricsOpen = !nav.lyricsOpen; nav.queueOpen = false; }
+        else if (nav.nowSel == 7) { nav.queueOpen = !nav.queueOpen; nav.lyricsOpen = false; }
       }
-      if (in.hit(Input::B)) {
+      // B deja la música sonando y vuelve a navegar (como M360); View la detiene. Si falló, B también la cierra.
+      bool back = in.hit(Input::B), halt = in.hit(Input::BACK);
+      if (back && pl.state != player::FAILED && nav.localQueue) {
+        bgMusic = true; screen = backTo == PLAYER ? HOME : backTo; railFocus = false;
+      } else if (back || halt) {
         if (nav.localQueue) stopVideo();
         else {
           nav.ownsQueue = nav.musicSession = nav.musicNow = false; nav.busy = false; nav.cancelQueue = true;
@@ -2085,7 +2145,7 @@ int run(int argc, char** argv) {
     // Live retomada pelo próprio Nest (toque em cima, Google Home) também volta para o ao vivo.
     if (screen == PLAYER && pl.live) { if (pl.paused) livePaused = true; else if (livePaused) resumeLive(); }
     else livePaused = false;
-    if (screen == PLAYER && account.signedIn() && consoleAccount->active() &&
+    if ((screen == PLAYER || bgMusic) && account.signedIn() && consoleAccount->active() &&
         (pl.shownFrames > 0 || (pl.playingAudio && pl.firstPts >= 0)) && (!historyStarted || now >= historyAt)) {
       Job j{7, "/api/account/watched?id=" + playing.id + "&pos=" + std::to_string(pl.position()) +
           "&progress=" + (historyStarted ? "1" : "0"), 0};
@@ -2096,11 +2156,12 @@ int run(int argc, char** argv) {
       LOG("repetir: %s",playing.id.c_str()); startVideo(playing,0,playerFromRemote);
     }
     // Fim natural continua sendo informado mesmo com um cartão aberto.
-    if (screen == PLAYER && nav.localQueue && pl.state == player::ENDED) {
+    if ((screen == PLAYER || bgMusic) && nav.localQueue && pl.state == player::ENDED) {
       SDL_LockMutex(remote.mu); remote.ended = playing.id; SDL_UnlockMutex(remote.mu);
-      if (nav.queueIndex+1 < nav.queue.size() && !(sleep.active && sleep.end)) {
-        ++nav.queueIndex; startVideo(nav.queue[nav.queueIndex].video(),0,false);
-      } else { endTimerPending = sleep.active && sleep.end; stopVideo(); }
+      size_t next = nav.repeat == 2 ? nav.queueIndex : nav.queueIndex + 1;  // repetir la canción
+      if (next >= nav.queue.size() && nav.repeat == 1) next = 0;           // repetir la cola
+      if (next < nav.queue.size() && !(sleep.active && sleep.end)) { nav.queueIndex = next; startQueued(nav.queue[next].video()); }
+      else { endTimerPending = sleep.active && sleep.end; stopVideo(); }
     }
     if (screen == PLAYER && pl.state == player::ENDED && !nextDeadline) nextDeadline = now + 8000;
     if (screen == PLAYER && pl.state == player::ENDED && !shutdownAt && (playerFromRemote || !nextPending || now >= nextDeadline)) {
@@ -2145,6 +2206,8 @@ int run(int argc, char** argv) {
                      screen == NAV && !nav.pages.empty() && !nav.page().banner.empty());
     gfx::begin(g);
     gfx::rect(g, 0, 0, ui::W, ui::H, ui::BG);
+    // Music360: take() también lleva el reloj y el sonido de la música en segundo plano (solo audio: no hay cuadros).
+    if (bgMusic && pl.playingAudio) pl.take();
     if (screen == PLAYER) {
       if (player::Frame* f = pl.take()) {
         if (f->surface) gfx::videoUse(g,videoTex,f->surface,f->pts);
@@ -2310,7 +2373,7 @@ int run(int argc, char** argv) {
       gfx::textBox(g, ui::F_BIG, tr(K::Settings), ui::X0, 32, ui::W-ui::X0-64, ui::TEXT);
       if (!ui::large) gfx::textBox(g, ui::F_BODY, tr(K::SettingsIntro), ui::X0, 89, ui::W-ui::X0-64, ui::MUTED);
       else gfx::textBox(g,ui::F_SMALL,gfx::ellipsize(g,ui::F_SMALL,tr(K::SavedAutomatically),ui::W-ui::X0-64),ui::X0,82,ui::W-ui::X0-64,ui::MUTED);
-      const K labels[] = {K::YouTubeAccount,K::VideosPerRow,K::DefaultQuality,K::Sound,K::SpeakerSync,K::Language,K::SleepTimer,K::SettingShowShorts,K::SettingErrorReports,K::DisplayOutput,K::AudioPreference,K::LargeText,K::VideoFit,K::SearchSpeakers,K::Updates,K::SponsorBlock,K::ClearLocalHistory,K::ClearLocalLater};
+      const K labels[] = {K::YouTubeAccount,K::VideosPerRow,K::DefaultQuality,K::Sound,K::SpeakerSync,K::Language,K::SleepTimer,K::LyricsSource,K::SettingErrorReports,K::DisplayOutput,K::AudioPreference,K::LargeText,K::VideoFit,K::SearchSpeakers,K::Updates,K::SponsorBlock,K::ClearLocalHistory,K::ClearLocalLater};
       int visible=ui::large ? 5 : 8, first=std::clamp(settingsRow-visible+1,0,18-visible);
       float step=ui::large ? 94 : 59, rowH=step-6;
       for (int i=first;i<std::min(18,first+visible);++i) {
@@ -2326,7 +2389,7 @@ int run(int argc, char** argv) {
         else if (i==4) value=(nestOffsetMs>0 ? "+" : "")+std::to_string(nestOffsetMs)+tr(K::Milliseconds);
         else if (i==5) value=tr(settings.lang==i18n::Lang::AR ? K::Arabic : settings.lang==i18n::Lang::ES ? K::Spanish : settings.lang==i18n::Lang::PT ? K::Portuguese : K::English);
         else if (i==6) value=sleepLabel(sleepChoice);
-        else if (i==7) value=tr(settings.hideShorts ? K::SettingShortsHide : K::SettingShortsRow);
+        else if (i==7) value=tr(settings.lyrics == 1 ? K::LyricsYouTube : settings.lyrics == 2 ? K::LyricsLrclib : K::LyricsAuto);
         else if (i==8) value=tr(settings.errorReports ? K::SettingOn : K::SettingOff);
         else if (i==9) value=std::to_string(g.extent.width)+"×"+std::to_string(g.extent.height);
         else if (i==10) value=tr(settings.originalAudio ? K::AudioAlwaysOriginal : K::AudioInterface);
@@ -2355,6 +2418,7 @@ int run(int argc, char** argv) {
 
     if (screen == NAV) { nav.draw(g, thumbs, thumbsWorker, frame, now, settings.lang, !railFocus, settings.hideShorts); accountPhoto(); }
 
+    if (bgMusic && (screen == NAV || screen == SEARCH || screen == SETTINGS)) nav.drawMini(g, thumbs, thumbsWorker, pl.position(), pl.duration, pl.paused, frame, settings.lang);
     if (screen == HOME || screen == SEARCH || screen == SETTINGS || screen == NAV) {
       // barra lateral: ícones; com foco, abre com os nomes
       float railExtra=ui::large ? 270 : 200;
@@ -2381,7 +2445,7 @@ int run(int argc, char** argv) {
     }
 
     if (screen == PLAYER && nav.musicNow) nav.drawNow(g, thumbs, thumbsWorker, playing, pl.position(), pl.duration, pl.paused, pl.waiting(),
-        pl.state == player::FAILED ? i18n::playerError(pl.error) : K::None, frame, settings.lang);
+        pl.state == player::FAILED ? i18n::playerError(pl.error) : K::None, frame, settings.lang, likeState == "LIKE");
     else {
     if (screen == PLAYER) {
       gfx::rect(g, 0, 0, ui::W, ui::H, rgb(0x000000), 0);

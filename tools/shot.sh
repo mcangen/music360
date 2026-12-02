@@ -11,6 +11,6 @@ cp /work/music360/client/assets/*.ttf "$assets/"
 printf 'lang=es\nsound=tv\nserver=off\nerror_reports=off\n' > "$assets/settings.txt"
 HOME=$assets/home XDG_CONFIG_HOME=$assets/config XDG_CACHE_HOME=$assets/cache SDL_VIDEO_DRIVER=offscreen \
 SDL_AUDIO_DRIVER=dummy XT_CAST_DISABLE=1 XT_ASSETS=$assets XT_KEYS=$keys XT_KEYS_MS=400 \
-XT_SHOT=$assets/screen.ppm XT_SHOT_MS=$ms timeout 60 /work/music360/client/build/tube360 > "$assets/app.log" 2>&1 || true
+XT_SHOT=$assets/screen.ppm XT_SHOT_MS=$ms timeout 100 /work/music360/client/build/tube360 > "$assets/app.log" 2>&1 || true
 grep -a "captura nav" "$assets/app.log" || tail -5 "$assets/app.log"
 python3 /src/tools/ppm2png.py "$assets/screen.ppm" "/src/dist/shots/$name.png"

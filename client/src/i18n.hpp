@@ -331,6 +331,11 @@ inline std::string shortDate(const std::string& iso, Lang lang) {
   X(ShowVideo, "Show video", "Mostrar vídeo", "Mostrar video") \
   X(CardMenu, "Video options", "Opções do vídeo", "Opciones del video") \
   X(AddedLater, "Saved to Watch later", "Salvo em Assistir mais tarde", "Guardado en Ver más tarde") \
+  X(LyricsSource, "Lyrics", "Letras", "Letras") \
+  X(LyricsAuto, "Synced first (LRCLIB), then YouTube Music", "Sincronizada primeiro (LRCLIB), depois YouTube Music", "Sincronizada primero (LRCLIB), luego YouTube Music") \
+  X(LyricsYouTube, "YouTube Music only", "Só YouTube Music", "Solo YouTube Music") \
+  X(LyricsLrclib, "LRCLIB only", "Só LRCLIB", "Solo LRCLIB") \
+  X(LyricsFrom, "Lyrics: ", "Letra: ", "Letra: ") \
   X(MusicSignIn, "Sign in to YouTube in Settings to see your playlists, liked songs and history.", "Conecte sua conta em Configurações para ver suas playlists, músicas curtidas e histórico.", "Inicia sesión en Configuración para ver tus listas, la música que te gusta y tu historial.") \
   X(AccountRequired, "Sign in to YouTube in Settings to save and subscribe.", "Conecte sua conta em Configurações para salvar e se inscrever.", "Inicia sesión en Configuración para guardar y suscribirte.") \
   X(ActionFailed, "Could not save. Press A to retry.", "Não foi possível salvar. Aperte A para tentar de novo.", "No se pudo guardar. Presiona A para reintentar.") \

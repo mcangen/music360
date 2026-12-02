@@ -16,6 +16,7 @@ struct Settings {
   bool h264FullFilter = false;
   bool server = false, nest = false, sleepNotebook = false, captions = false;
   bool hideShorts = false, errorReports = true;
+  int lyrics = 0;  // Music360: 0 LRCLIB sincronizada y luego YouTube Music, 1 solo YouTube Music, 2 solo LRCLIB
   std::string captionLang;
 
   void load(const std::string& dir) {
@@ -34,6 +35,7 @@ struct Settings {
         else if (key == "h264_loop_filter") h264FullFilter = val == "full";
         else if (key == "server") server = false;
         else if (key == "shorts") hideShorts = val == "hide";
+        else if (key == "lyrics") lyrics = val == "youtube" ? 1 : val == "lrclib" ? 2 : 0;
         else if (key == "error_reports") errorReports = val != "off";
         else if (key == "video_mode") videoMode = playback::modeFromName(val.c_str());
         else if (key == "audio_preference") originalAudio = val != "interface";
@@ -73,6 +75,7 @@ struct Settings {
     ok = ok && std::fprintf(f,"sponsorblock=%s\n",sponsorBlock == sponsorblock::OFF ? "off" : sponsorBlock == sponsorblock::AUTO ? "auto" : "button") > 0;
     ok = ok && std::fprintf(f,"h264_loop_filter=%s\n",h264FullFilter ? "full" : "auto") > 0;
     ok = ok && std::fprintf(f,"shorts=%s\nerror_reports=%s\n",hideShorts ? "hide" : "row",errorReports ? "on" : "off") > 0;
+    ok = ok && std::fprintf(f,"lyrics=%s\n",lyrics == 1 ? "youtube" : lyrics == 2 ? "lrclib" : "auto") > 0;
     if (std::fclose(f) != 0) ok = false;
     if (ok) ok = std::rename(tmp.c_str(), dest.c_str()) == 0;
     if (!ok) std::remove(tmp.c_str());

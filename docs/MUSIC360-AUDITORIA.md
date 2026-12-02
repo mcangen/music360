@@ -78,3 +78,15 @@ Hecho, sin copiar código de M360 (solo su aspecto: colores, medidas y disposici
 
 Pendiente para la Fase 6: la barra de reproducción fija mientras se navega (hoy B en el reproductor para la música),
 anterior, aleatorio, repetir y me gusta. Sin probar visualmente: Biblioteca (necesita iniciar sesión) y 4:3.
+
+## Estado de la Fase 6 (2026-12-02)
+
+- La música sigue sonando al pulsar B en el reproductor; abajo queda una barra fija (X pausa, LB/RB canción,
+  View vuelve al reproductor). La cola avanza también en segundo plano. View en el reproductor detiene la música.
+- Controles del reproductor: me gusta, aleatorio, anterior (pasados 5 s, vuelve al inicio), reproducir/pausa,
+  siguiente, repetir (cola / canción), letra y cola. X y LB/RB funcionan también dentro del reproductor.
+- Letras (`lyrics.hpp`, código propio, MIT): LRCLIB con tiempos, resaltada según `pl.position()`.
+  Ajuste «Letras» (ocupa la fila de Shorts): sincronizada primero y luego YouTube Music (por defecto),
+  solo YouTube Music, o solo LRCLIB. Prueba: `tests/lyrics/test.cpp`.
+- YouTube Music solo entrega letra con tiempos a su app móvil; a los clientes que usa Tube360 les da texto plano.
+  Por eso la letra sincronizada viene de LRCLIB.
