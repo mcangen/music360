@@ -332,7 +332,7 @@ inline std::string shortDate(const std::string& iso, Lang lang) {
   X(CardMenu, "Video options", "Opções do vídeo", "Opciones del video") \
   X(AddedLater, "Saved to Watch later", "Salvo em Assistir mais tarde", "Guardado en Ver más tarde") \
   X(LyricsSource, "Lyrics", "Letras", "Letras") \
-  X(LyricsAuto, "Synced first (LRCLIB), then YouTube Music", "Sincronizada primeiro (LRCLIB), depois YouTube Music", "Sincronizada primero (LRCLIB), luego YouTube Music") \
+  X(LyricsAuto, "Automatic: Better Lyrics, Unison, LRCLIB, YouTube Music", "Automático: Better Lyrics, Unison, LRCLIB, YouTube Music", "Automático: Better Lyrics, Unison, LRCLIB, YouTube Music") \
   X(LyricsYouTube, "YouTube Music only", "Só YouTube Music", "Solo YouTube Music") \
   X(LyricsLrclib, "LRCLIB only", "Só LRCLIB", "Solo LRCLIB") \
   X(LyricsFrom, "Lyrics: ", "Letra: ", "Letra: ") \

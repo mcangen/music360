@@ -51,19 +51,49 @@ struct Navigation {
   bool shuffle = false;
   int repeat = 0;  // 0 no, 1 toda la cola, 2 la canción
   std::vector<lyrics::Line> syncedLines;  // letra con tiempos; vacía si solo hay texto
-  std::string lrclibPlain, lyricsSource;
+  std::string lrclibPlain, lyricsSource, plainSource;  // lrclibPlain: el mejor texto sin tiempos (Unison o LRCLIB)
   bool lyricsLoading = false;
-  std::vector<std::vector<std::string>> syncedRows;  // cada verso partido en renglones; vacío = instrumental (• • •)
+  // Cada verso ya colocado: sus sílabas (o palabras, con el tiempo repartido si la fuente solo da líneas) en renglones.
+  struct Piece { int row; float x, w; double at, end; std::string text; };
+  std::vector<std::vector<Piece>> syncedPieces;
+  std::vector<int> syncedRowCount;
   std::vector<float> syncedTop;                      // posición de cada verso dentro de la letra
   float lyricOffset = 0;                             // desplazamiento animado hacia el verso que suena
-  static float lyricGap() { return 22; }
+  static float lyricGap() { return 26; }
+  static int lyricFont() { return ui::F_BIG; }
   void setSynced(gfx::Gfx& g, std::vector<lyrics::Line> lines) {
-    float w = ui::W - panelX() - 48, lh = g.fonts[ui::F_LOGO].lineH, y = 0;
-    syncedRows.clear(); syncedTop.clear();
-    for (const auto& l : lines) {
-      syncedTop.push_back(y);
-      syncedRows.push_back(l.text.empty() ? std::vector<std::string>{} : gfx::wrap(g, ui::F_LOGO, l.text, w, 3));
-      y += float(std::max<size_t>(1, syncedRows.back().size())) * lh + lyricGap();
+    const int font = lyricFont();
+    float w = ui::W - panelX() - 48, lh = g.fonts[font].lineH, y = 0;
+    syncedPieces.clear(); syncedRowCount.clear(); syncedTop.clear();
+    for (size_t i = 0; i < lines.size(); ++i) {
+      const auto& l = lines[i];
+      std::vector<lyrics::Syl> syl = l.syl;
+      if (syl.empty() && !l.text.empty()) {
+        double end = l.end > l.at ? l.end : i + 1 < lines.size() ? lines[i + 1].at : l.at + 4;
+        end = std::min(end, l.at + 8);
+        auto words = net::split(l.text, ' '); size_t chars = 0; for (const auto& wd : words) chars += wd.size() + 1;
+        double t = l.at;
+        for (size_t k = 0; k < words.size(); ++k) {
+          if (words[k].empty()) continue;
+          double d = (end - l.at) * double(words[k].size() + 1) / double(std::max<size_t>(1, chars));
+          syl.push_back({t, t + d, words[k] + (k + 1 < words.size() ? " " : "")}); t += d;
+        }
+      }
+      std::vector<Piece> pieces; float x = 0; int row = 0;
+      for (size_t k = 0; k < syl.size();) {
+        size_t e = k; float ww = 0;
+        for (;; ++e) { ww += gfx::textWidth(g, font, syl[e].text); if ((!syl[e].text.empty() && syl[e].text.back() == ' ') || e + 1 == syl.size()) break; }
+        if (x > 0 && x + ww > w + 12) { ++row; x = 0; }  // corta solo entre palabras; el espacio final puede sobrar
+        for (size_t j = k; j <= e; ++j) { float tw = gfx::textWidth(g, font, syl[j].text); pieces.push_back({row, x, tw, syl[j].at, syl[j].end, syl[j].text}); x += tw; }
+        k = e + 1;
+      }
+      if (l.right) {  // segundo cantante: cada renglón pegado a la derecha
+        std::vector<float> width(size_t(row) + 1, 0);
+        for (const auto& p : pieces) width[size_t(p.row)] = std::max(width[size_t(p.row)], p.x + p.w);
+        for (auto& p : pieces) p.x += w - width[size_t(p.row)];
+      }
+      syncedTop.push_back(y); syncedRowCount.push_back(row + 1); syncedPieces.push_back(std::move(pieces));
+      y += float(row + 1) * lh + lyricGap();
     }
     syncedLines = std::move(lines); lyricLines.clear(); lyricScroll = 0; lyricOffset = 0;
   }
@@ -73,7 +103,7 @@ struct Navigation {
     for (auto para : net::split(text, '\n')) {
       if (!para.empty() && para.back() == '\r') para.pop_back();
       if (para.empty()) { lyricLines.push_back(""); continue; }
-      for (const auto& row : gfx::wrap(g, ui::F_LOGO, para, w, 3)) lyricLines.push_back(row);
+      for (const auto& row : gfx::wrap(g, lyricFont(), para, w, 3)) lyricLines.push_back(row);
     }
   }
   std::vector<std::string> nextTitles;
@@ -459,8 +489,8 @@ struct Navigation {
     nowImage = current && !current->image.empty() ? current->image : playing.id;
     nowTitle = gfx::ellipsize(g, ui::F_BIG, playing.title, ui::W-200);
     nowArtist = gfx::ellipsize(g, ui::F_KEY, playing.channel, ui::W-200);
-    nowTitleShort = gfx::ellipsize(g, ui::F_H2, playing.title, nowCover(true));
-    nowArtistShort = gfx::ellipsize(g, ui::F_KEY, playing.channel, nowCover(true));
+    nowTitleShort = gfx::ellipsize(g, ui::F_LOGO, playing.title, nowCover(true));
+    nowArtistShort = gfx::ellipsize(g, ui::F_SMALL, playing.channel, nowCover(true));
     barTitle = gfx::ellipsize(g, ui::F_CARD, playing.title, barText());
     barArtist = gfx::ellipsize(g, ui::F_SMALL, playing.channel, barText());
     nextTitles.clear();
@@ -513,8 +543,12 @@ struct Navigation {
     Color tint = rgb(0x3a2a55);
     if (const auto* s = nowImage.empty() ? nullptr : thumbs.get(worker, nowImage, frame, false)) tint = s->avg;
     tint.a = 1;
-    gfx::hgrad(g, 0, 0, W, barY, ui::mix(ui::BG, tint, 0.55f), ui::mix(ui::BG, tint, 0.22f), 0);
-    gfx::vgrad(g, 0, barY - 260, W, 260, ui::alpha(ui::BG, 0), ui::alpha(ui::BG, 0.85f));
+    gfx::vgrad(g, 0, 0, W, barY, ui::mix(ui::BG, tint, 0.8f), ui::mix(ui::BG, tint, 0.45f), 0);
+    // Manchas de luz con círculos concéntricos muy transparentes: parecen difuminadas sin una pasada de desenfoque.
+    Color glowTint = ui::mix(tint, rgb(0xffffff), 0.3f);
+    for (int k = 0; k < 16; k++) circle(g, W * 0.7f, 250, 440 - k * 26, ui::alpha(glowTint, 0.022f));
+    for (int k = 0; k < 12; k++) circle(g, W * 0.12f, barY + 40, 380 - k * 30, ui::alpha(ui::mix(tint, rgb(0x000000), 0.3f), 0.035f));
+    gfx::vgrad(g, 0, barY - 160, W, 160, ui::alpha(ui::BG, 0), ui::alpha(ui::BG, 0.55f));
     float hx = hint(g, 40, 24, "B", XB, tr(K::Back));
     hint(g, hx, 24, tr(K::BtnHorizontal), XG, tr(K::ChooseRow));
 
@@ -530,13 +564,14 @@ struct Navigation {
       if (!status.empty()) gfx::text(g, ui::F_KEY, status, W / 2, y + c + 100, ui::A1, 1);
     } else {
       float c = nowCover(true), x = nowLeft(), y = 88, px = panelX(), pw = W - px - 48;
+      gfx::rect(g, x + 4, y + 12, c, c, ui::alpha(rgb(0x000000), 0.35f), 14);
       artwork(g, thumbs, worker, nowImage, frame, x, y, c, c, true);
-      gfx::textBox(g, ui::F_H2, nowTitleShort, x, y + c + 20, c, ui::TEXT);
-      gfx::textBox(g, ui::F_KEY, nowArtistShort, x, y + c + 54, c, ui::MUTED);
+      gfx::textBox(g, ui::F_LOGO, nowTitleShort, x, y + c + 20, c, ui::TEXT);
+      gfx::textBox(g, ui::F_SMALL, nowArtistShort, x, y + c + 58, c, ui::alpha(ui::TEXT, 0.7f));
       if (!status.empty()) gfx::textBox(g, ui::F_KEY, status, x, y + c + 86, c, ui::A1);
       else if (lyricsShown && !queueOpen && !lyricsSource.empty())
         gfx::text(g, ui::F_TINY, std::string(tr(K::LyricsFrom)) + lyricsSource, x, y + c + 90, ui::FAINT);
-      const float lh = g.fonts[ui::F_LOGO].lineH, top0 = 96, bottom = barY - 24;
+      const float lh = g.fonts[lyricFont()].lineH, top0 = 96, bottom = barY - 24;
       // Se desvanece cerca de los bordes de la zona de la letra, como en M360.
       auto edge = [&](float top, float h) {
         float a = 1;
@@ -554,25 +589,35 @@ struct Navigation {
           gfx::textBox(g, ui::F_KEY, nextTitles[n], px + 48, ry, pw - 48, ui::TEXT);
         }
       } else if (!syncedLines.empty()) {
-        // Sincronizada con el reloj del audio: el verso que suena en blanco, a un tercio de la altura; la letra se
-        // desliza hacia él. Los ya cantados quedan más tenues que los que vienen.
+        // Como Better Lyrics: el verso que suena en blanco y se va encendiendo sílaba a sílaba con un brillo suave;
+        // la letra se desliza hacia él. Los ya cantados quedan más tenues que los que vienen.
+        const int font = lyricFont(); const float vh = g.fonts[font].lineH;
         int cur = lyrics::current(syncedLines, pos);
-        float target = cur > 0 ? std::max(0.f, syncedTop[(size_t)cur] - 130) : 0;
+        float target = cur > 0 ? std::max(0.f, syncedTop[(size_t)cur] - 120) : 0;
         lyricOffset += (target - lyricOffset) * 0.15f;
         for (size_t i = 0; i < syncedLines.size(); i++) {
-          float top = top0 + syncedTop[i] - lyricOffset, h = float(std::max<size_t>(1, syncedRows[i].size())) * lh;
+          float top = top0 + syncedTop[i] - lyricOffset, h = float(syncedRowCount[i]) * vh;
           if (top + h < top0 - 10) continue;
           if (top > bottom) break;
-          float a = (int)i == cur ? 1.f : ((int)i < cur ? 0.32f : 0.5f) * edge(top, h);
+          bool now = (int)i == cur;
+          float a = now ? 1.f : ((int)i < cur ? 0.3f : 0.45f) * edge(top, h);
           if (a <= 0.01f) continue;
-          if (syncedRows[i].empty()) for (int k = 0; k < 3; k++) circle(g, px + 8 + k * 22, top + lh / 2, 5, ui::alpha(ui::TEXT, a));
-          for (size_t r = 0; r < syncedRows[i].size(); r++) gfx::text(g, ui::F_LOGO, syncedRows[i][r], px, top + r * lh, ui::alpha(ui::TEXT, a));
+          if (syncedPieces[i].empty()) for (int k = 0; k < 3; k++) circle(g, px + 10 + k * 26, top + vh / 2, 6, ui::alpha(ui::TEXT, now ? 0.9f : a));
+          for (const auto& pc : syncedPieces[i]) {
+            float tx = px + pc.x, ty = top + pc.row * vh;
+            if (!now) { gfx::text(g, font, pc.text, tx, ty, ui::alpha(ui::TEXT, a)); continue; }
+            double fill = pc.end > pc.at ? (pos - pc.at) / (pc.end - pc.at) : pos >= pc.at ? 1 : -1;
+            if (fill >= 1) {
+              for (const auto& o : {std::pair<float,float>{-2, 0}, {2, 0}, {0, -2}, {0, 2}}) gfx::text(g, font, pc.text, tx + o.first, ty + o.second, ui::alpha(rgb(0xffffff), 0.1f));
+              gfx::text(g, font, pc.text, tx, ty, rgb(0xffffff));
+            } else gfx::text(g, font, pc.text, tx, ty, ui::alpha(ui::TEXT, 0.45f + 0.55f * (float)std::clamp(fill, 0.0, 1.0)));
+          }
         }
       } else {
         // Sin tiempos: se desplaza con ↑/↓.
         float ly = top0;
         for (size_t i = lyricScroll; i < std::min(lyricLines.size(), (size_t)lyricScroll + lyricRows()) && ly + lh <= bottom; i++) {
-          gfx::text(g, ui::F_LOGO, lyricLines[i], px, ly, ui::alpha(ui::TEXT, 0.85f * edge(ly, lh))); ly += lh + 4;
+          gfx::text(g, lyricFont(), lyricLines[i], px, ly, ui::alpha(ui::TEXT, 0.85f * edge(ly, lh))); ly += lh + 4;
         }
       }
     }

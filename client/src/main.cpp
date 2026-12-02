@@ -1398,7 +1398,7 @@ int run(int argc, char** argv) {
           if ((screen == PLAYER || bgMusic) && r.key == "/api/nav/lyrics?id=" + playing.id) {
             auto fields = net::split(r.feed.title.substr(0, r.feed.title.find('\n')), '\t');
             nav.lyrics = fields.size() > 1 ? fields[1] : "";
-            nav.lyricsSource = nav.lyrics.empty() && !nav.lrclibPlain.empty() ? "LRCLIB" : "YouTube Music";
+            nav.lyricsSource = nav.lyrics.empty() && !nav.lrclibPlain.empty() ? nav.plainSource : "YouTube Music";
             if (nav.lyrics.empty()) nav.lyrics = nav.lrclibPlain;
             nav.lyricsLoading = false;
             nav.setPlain(g, nav.lyrics); nav.lyricScroll = 0;
@@ -1409,7 +1409,7 @@ int run(int argc, char** argv) {
         if (r.key == "/api/nav/transport?action=stop") { nav.cancelQueue = false; nav.ownsQueue = false; }
         if (!ok && r.key.rfind("/api/nav/lyrics?", 0) == 0) {
           nav.lyricsLoading = false;
-          if (!nav.lrclibPlain.empty()) { nav.lyricsSource = "LRCLIB"; nav.setPlain(g, nav.lrclibPlain); }
+          if (!nav.lrclibPlain.empty()) { nav.lyricsSource = nav.plainSource; nav.setPlain(g, nav.lrclibPlain); }
         }
         if (!ok) {
           if (r.key.rfind("/api/nav/play?", 0) == 0) nav.musicSession = nav.musicNow = false;
@@ -1530,15 +1530,15 @@ int run(int argc, char** argv) {
       nav.lyricsId = playing.id; nav.lyrics.clear(); nav.lyricLines.clear(); nav.syncedLines.clear(); nav.lrclibPlain.clear();
       nav.lyricsSource.clear(); nav.lyricScroll = 0; nav.lyricsLoading = true;
       if (settings.lyrics == 1) nav.action(navWorker, "/api/nav/lyrics?id=" + playing.id);
-      else lyricsWorker.select(playing.id, playing.title, playing.channel, playing.dur > 0 ? playing.dur : pl.duration);
+      else lyricsWorker.select(playing.id, playing.title, playing.channel, playing.dur > 0 ? playing.dur : pl.duration, settings.lyrics);
     }
     if (lyrics::Result found; lyricsWorker.poll(found) && found.id == nav.lyricsId) {
-      nav.lrclibPlain = found.plain;
-      if (found.synced) { nav.setSynced(g, std::move(found.lines)); nav.lyricsSource = "LRCLIB"; nav.lyricsLoading = false; }
+      nav.lrclibPlain = found.plain; nav.plainSource = found.plainSource;
+      if (found.synced) { nav.setSynced(g, std::move(found.lines)); nav.lyricsSource = found.source; nav.lyricsLoading = false; }
       else if (settings.lyrics == 0 && !nav.busy) nav.action(navWorker, "/api/nav/lyrics?id=" + playing.id);
       else {
         nav.lyricsLoading = false;
-        if (!found.plain.empty()) { nav.lyricsSource = "LRCLIB"; nav.setPlain(g, found.plain); }
+        if (!found.plain.empty()) { nav.lyricsSource = found.plainSource; nav.setPlain(g, found.plain); }
       }
     }
     searchUI.update(g,query,recent,settings.lang,screen==SEARCH && !searchMusic && !searchUI.filterOpen);

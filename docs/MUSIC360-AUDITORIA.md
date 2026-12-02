@@ -90,3 +90,15 @@ anterior, aleatorio, repetir y me gusta. Sin probar visualmente: Biblioteca (nec
   solo YouTube Music, o solo LRCLIB. Prueba: `tests/lyrics/test.cpp`.
 - YouTube Music solo entrega letra con tiempos a su app móvil; a los clientes que usa Tube360 les da texto plano.
   Por eso la letra sincronizada viene de LRCLIB.
+
+### Letras (actualización)
+
+Orden de fuentes (el de Better Lyrics, limitado a las abiertas): Better Lyrics por sílaba → Unison por sílaba/palabra →
+Better Lyrics por línea → Unison por línea → LRCLIB por línea → YouTube Music sin tiempos → Unison/LRCLIB sin tiempos.
+- Better Lyrics: API pública `api.betterlyrics.org/getLyrics` (TTML por sílaba). Sin clave solo responde lo que ya
+  tiene en caché (401 en lo demás) y limita a 15 peticiones por IP. Pide enlazar a https://better-lyrics.boidu.dev/.
+- Unison: `unison.betterlyrics.org/lyrics?v=<id>`, catálogo de la comunidad; responde sin clave.
+- No se usan Spicy Lyrics, BiniLyrics, Portato ni Legato: la extensión los obtiene de un servidor que exige superar
+  un control anti-bots (Cloudflare Turnstile). YouTube Captions queda pendiente.
+- Dibujo: verso actual en blanco, encendiéndose sílaba a sílaba (o palabra a palabra con tiempo estimado si la fuente
+  solo da líneas), con brillo; segundo cantante (agent v2) alineado a la derecha; coros de fondo omitidos.
