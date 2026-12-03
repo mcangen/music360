@@ -1446,19 +1446,28 @@ int run(int argc, char** argv) {
           toast = fields.size() > 1 ? fields[1] : tr(K::ActionFailed); toastUntil = now + 4500;
         }
       } else if (chipsStamp && r.stamp == chipsStamp) {
-        NavPage chips;
-        if (r.feed.error == K::None && Navigation::parse(r.feed.title, chips) && !nav.pages.empty() && nav.pages.front().musicHome() && nav.pages.front().chips.empty())
-          nav.pages.front().chips = std::move(chips.chips);
+        // Music360: el inicio público llega aparte; sus secciones van debajo de las tuyas y aporta los chips.
+        chipsStamp = 0; NavPage open;
+        if (r.feed.error == K::None && Navigation::parse(r.feed.title, open) && !nav.pages.empty() && nav.pages.front().musicHome()) {
+          auto& home = nav.pages.front();
+          if (home.chips.empty()) home.chips = std::move(open.chips);
+          std::set<std::string> have; for (const auto& i : home.items) have.insert(i.type + i.id);
+          size_t start = home.items.size();
+          for (auto& i : open.items) if (have.insert(i.type + i.id).second) home.items.push_back(std::move(i));
+          nav.format(home, g, settings.lang, start);
+        }
       } else if (sidebarStamp && r.stamp == sidebarStamp) {
         NavPage lists;
         if (r.feed.error == K::None && Navigation::parse(r.feed.title, lists))
           for (auto& it : lists.items) if (it.type == "playlist" && it.id != "VLLM" && it.id != "LM") sidebarLists.push_back(std::move(it));
       } else {
         nav.arrived(r, g, settings.lang);
-        // Music360: el inicio con la cuenta (forma de TV) no trae chips de ánimo: se piden al inicio público.
-        if (!chipsStamp && !nav.pages.empty() && nav.pages.front().stamp == r.stamp && nav.pages.front().musicHome() && nav.pages.front().chips.empty() &&
-            nav.pages.front().chip < 0 && nav.pages.front().query.empty() && !nav.pages.front().loading) {
-          NavPage q; q.kind = "music_chips"; q.music = true; chipsStamp = ++nav.serial;
+        // Music360: el inicio de la cuenta (forma de TV) trae pocas secciones de 6 canciones y sin chips: se completa
+        // con el inicio público (chips, listas de canciones), una vez por carga.
+        if (!chipsStamp && !nav.pages.empty() && nav.pages.front().stamp == r.stamp && nav.pages.front().musicHome() && !nav.pages.front().publicMerged &&
+            nav.pages.front().musicSource != "public" && nav.pages.front().chip < 0 && nav.pages.front().query.empty() && !nav.pages.front().loading) {
+          nav.pages.front().publicMerged = true;
+          NavPage q; q.kind = "music_public"; q.music = true; chipsStamp = ++nav.serial;
           Job job{6, q.path() + "&lang=" + i18n::code(settings.lang) + "&offset=0&fresh=0", chipsStamp}; job.lang = settings.lang;
           navWorker.add(job, true);
         }

@@ -317,7 +317,7 @@ inline bool supported(const string& path) {
   if (path.compare(0,17,"/api/nav/channel?") == 0 || path.compare(0,16,"/api/nav/lyrics?") == 0) return true;
   if (path.compare(0,9,"/api/nav?") != 0 && path.compare(0,14,"/api/nav/play?") != 0) return false;
   auto q = query(path); auto kind = q["kind"];
-  return kind == "search" || kind == "channel" || kind == "playlist" || kind == "music" || kind == "music_search" || kind == "album" || kind == "artist" || kind == "radio" || kind == "music_playlist" || kind == "music_recent" || kind == "music_library" || kind == "music_chips";
+  return kind == "search" || kind == "channel" || kind == "playlist" || kind == "music" || kind == "music_search" || kind == "album" || kind == "artist" || kind == "radio" || kind == "music_playlist" || kind == "music_recent" || kind == "music_library" || kind == "music_public";
 }
 class Client {
   Transport& net;
@@ -568,7 +568,7 @@ public:
     } else if (!offset) {
       string browseId = id;
       if (kind == "music") browseId = search == "charts" ? policy->s("musicExploreId") : policy->s("musicHomeId");
-      if (kind == "music_chips") browseId = policy->s("musicHomeId");  // Music360: solo los chips del inicio público
+      if (kind == "music_public") browseId = policy->s("musicHomeId");  // Music360: inicio público para completar el de la cuenta
       if (kind == "music" && search.empty() && !id.empty()) args["params"] = J(id);  // Music360: chip de ánimo elegido
       if (kind == "music_recent") browseId="FEmusic_history";
       if (kind == "music_library") browseId="FEmusic_liked_playlists";
@@ -576,7 +576,7 @@ public:
       args["browseId"] = J(browseId);
     }
     // Music360: los chips de ánimo son iguales para todos y la forma de TV de la cuenta no entiende sus parámetros.
-    if ((kind == "music" && search.empty() && !id.empty()) || kind == "music_chips") list.source = MusicSource::Public;
+    if ((kind == "music" && search.empty() && !id.empty()) || kind == "music_public") list.source = MusicSource::Public;
     J data; failed.error = post(isMusic,route,args,data,&list.source);
     if (!failed.error.empty()) return failed;
     if (!offset && kind == "channel") failed.error = channelTab(data,tab,isMusic);
@@ -597,9 +597,8 @@ public:
     if (kind == "channel") p.channelId = id;
     if (!offset) { list.header = p; list.header.items.clear(); list.created = std::time(nullptr); }
     else { p.title = list.header.title; p.subtitle = list.header.subtitle; p.image = list.header.image; p.banner = list.header.banner; p.channelId = list.header.channelId; p.subscribed = list.header.subscribed; }
-    if (kind == "music_chips") p.items.erase(std::remove_if(p.items.begin(),p.items.end(),[](const Item& i) { return i.type != "chip"; }),p.items.end());
     // Los chips solo sirven en el inicio de música; la búsqueda trae los suyos y usa pestañas propias.
-    if (kind != "music" && kind != "music_chips") p.items.erase(std::remove_if(p.items.begin(),p.items.end(),[](const Item& i) { return i.type == "chip"; }),p.items.end());
+    if (kind != "music" && kind != "music_public") p.items.erase(std::remove_if(p.items.begin(),p.items.end(),[](const Item& i) { return i.type == "chip"; }),p.items.end());
     if (kind == "music" && search == "mixes") p.items.erase(std::remove_if(p.items.begin(),p.items.end(),[](const Item& i) { return i.type != "playlist"; }),p.items.end());
     p.items.erase(std::remove_if(p.items.begin(),p.items.end(),[&](const Item& i) { return !list.seen.insert(i.type+i.id).second; }),p.items.end());
     if (++list.count >= policy->n("listPages") || list.seen.size() >= size_t(policy->n("listItems")) || p.items.empty() || !list.tokens.insert(p.continuation).second) p.continuation.clear();

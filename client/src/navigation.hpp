@@ -25,6 +25,7 @@ struct NavPage : ItemGrid {
   // Music360: chips de ánimo del inicio (chip = el aplicado, -1 ninguno; chipSel = el que tiene el foco).
   std::vector<NavItem> chips;
   int chip = -1, chipSel = 0;
+  bool publicMerged = false;  // inicio de la cuenta ya completado con el público
   static constexpr int listRows = 4;  // filas por columna en las estanterías en lista
   bool musicHome() const { return kind == "music"; }
   // Inicio y «Todos» de la búsqueda se dibujan por secciones (tarjetas, lista o mejor resultado).
@@ -91,7 +92,7 @@ struct Navigation {
   void load(Worker& worker, i18n::Lang lang, bool fresh = false, bool append = false) {
     auto& p = page(); p.loading = true; p.error.clear(); p.stamp = ++serial;
     p.more = false;
-    if (!append) { p.offset = 0; p.items.clear(); p.channels.clear(); p.channelSel = p.shelf = 0; p.shelves.clear(); p.gridSize = -1; }
+    if (!append) { p.offset = 0; p.items.clear(); p.channels.clear(); p.channelSel = p.shelf = 0; p.shelves.clear(); p.gridSize = -1; p.publicMerged = false; }
     if (p.kind == "local_later" || p.kind == "local_history" || (p.kind == "library" && !signedIn)) { p.loading=false; localRevision=0; return; }
     // Music360: biblioteca, recientes y favoritos son de la cuenta; sin sesión, se explica en vez de pedirlos.
     if (!signedIn && (p.kind == "music_library" || p.kind == "music_recent" || (p.kind == "music_playlist" && p.id == "VLLM"))) {
@@ -130,6 +131,7 @@ struct Navigation {
       if (f.size() > 10) { item.row = f[10] == "row"; item.top = f[10] == "top"; }
       p.offset++;
       if (item.type == "chip") { if (p.chip < 0) p.chips.push_back(item); continue; }
+      if (p.music && item.shortForm) continue;  // Music360: sin Shorts en artistas ni en búsquedas
       if (p.kind == "subscriptions" && item.type == "channel") p.channels.push_back(item);
       else p.items.push_back(item);
     }
