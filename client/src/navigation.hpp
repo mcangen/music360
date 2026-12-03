@@ -60,17 +60,50 @@ struct Navigation {
   std::vector<lyrics::Line> syncedLines;  // letra con tiempos; vacía si solo hay texto
   std::string lrclibPlain, lyricsSource, plainSource;  // lrclibPlain: el mejor texto sin tiempos (Unison o LRCLIB)
   bool lyricsLoading = false;
-  std::vector<std::vector<std::string>> syncedRows;  // cada verso partido en renglones; vacío = instrumental (• • •)
-  std::vector<float> syncedTop;                      // posición de cada verso dentro de la letra
-  float lyricOffset = 0;                             // desplazamiento animado hacia el verso que suena
+  // Music360, karaoke: cada verso ya colocado en renglones como trozos con su tiempo: sílabas (Better Lyrics) o
+  // palabras con el tiempo del verso repartido (LRCLIB). Se calcula una vez por canción; el dibujo solo compara tiempos.
+  struct Piece { int row; float x; double at, end; std::string text; };
+  std::vector<std::vector<Piece>> syncedPieces;  // vacío = instrumental (• • •)
+  std::vector<int> syncedRowCount;
+  std::vector<float> syncedTop;                  // posición de cada verso dentro de la letra
+  float lyricOffset = 0;                         // desplazamiento animado hacia el verso que suena
   static float lyricGap() { return 22; }
   void setSynced(gfx::Gfx& g, std::vector<lyrics::Line> lines) {
-    float w = ui::W - panelX() - 48, lh = g.fonts[ui::F_LOGO].lineH, y = 0;
-    syncedRows.clear(); syncedTop.clear();
-    for (const auto& l : lines) {
-      syncedTop.push_back(y);
-      syncedRows.push_back(l.text.empty() ? std::vector<std::string>{} : gfx::wrap(g, ui::F_LOGO, l.text, w, 3));
-      y += float(std::max<size_t>(1, syncedRows.back().size())) * lh + lyricGap();
+    const int font = ui::F_LOGO;
+    float w = ui::W - panelX() - 48, lh = g.fonts[font].lineH, y = 0;
+    syncedPieces.clear(); syncedRowCount.clear(); syncedTop.clear();
+    for (size_t i = 0; i < lines.size(); ++i) {
+      const auto& l = lines[i];
+      std::vector<lyrics::Syl> syl = l.syl;
+      if (syl.empty() && !l.text.empty()) {
+        double end = l.end > l.at ? l.end : i + 1 < lines.size() ? lines[i + 1].at : l.at + 4;
+        end = std::min(end, l.at + 8);
+        auto words = net::split(l.text, ' '); size_t chars = 0; for (const auto& wd : words) chars += wd.size() + 1;
+        double t = l.at;
+        for (size_t k = 0; k < words.size(); ++k) {
+          if (words[k].empty()) continue;
+          double d = (end - l.at) * double(words[k].size() + 1) / double(std::max<size_t>(1, chars));
+          syl.push_back({t, t + d, words[k] + (k + 1 < words.size() ? " " : "")}); t += d;
+        }
+      }
+      std::vector<Piece> pieces; float x = 0; int row = 0;
+      for (size_t k = 0; k < syl.size();) {
+        size_t e = k; float ww = 0;  // una palabra puede tener varias sílabas: se corta el renglón solo entre palabras
+        for (;; ++e) { ww += gfx::textWidth(g, font, syl[e].text); if ((!syl[e].text.empty() && syl[e].text.back() == ' ') || e + 1 == syl.size()) break; }
+        if (x > 0 && x + ww > w + 12) { ++row; x = 0; }
+        for (size_t j = k; j <= e; ++j) { pieces.push_back({row, x, syl[j].at, syl[j].end, syl[j].text}); x += gfx::textWidth(g, font, syl[j].text); }
+        k = e + 1;
+      }
+      if (l.right) {  // segundo cantante: renglones pegados a la derecha
+        std::vector<float> width(size_t(row) + 1, 0);
+        for (size_t j = 0; j < pieces.size(); ++j) {
+          float pw = j + 1 < pieces.size() && pieces[j + 1].row == pieces[j].row ? pieces[j + 1].x - pieces[j].x : gfx::textWidth(g, font, pieces[j].text);
+          width[size_t(pieces[j].row)] = std::max(width[size_t(pieces[j].row)], pieces[j].x + pw);
+        }
+        for (auto& p : pieces) p.x += w - width[size_t(p.row)];
+      }
+      syncedTop.push_back(y); syncedRowCount.push_back(row + 1); syncedPieces.push_back(std::move(pieces));
+      y += float(row + 1) * lh + lyricGap();
     }
     syncedLines = std::move(lines); lyricLines.clear(); lyricScroll = 0; lyricOffset = 0;
   }
@@ -663,13 +696,24 @@ struct Navigation {
         float target = cur > 0 ? std::max(0.f, syncedTop[(size_t)cur] - 130) : 0;
         lyricOffset += (target - lyricOffset) * 0.15f;
         for (size_t i = 0; i < syncedLines.size(); i++) {
-          float top = top0 + syncedTop[i] - lyricOffset, h = float(std::max<size_t>(1, syncedRows[i].size())) * lh;
+          float top = top0 + syncedTop[i] - lyricOffset, h = float(syncedRowCount[i]) * lh;
           if (top + h < top0 - 10) continue;
           if (top > bottom) break;
-          float a = (int)i == cur ? 1.f : ((int)i < cur ? 0.32f : 0.5f) * edge(top, h);
+          bool now = (int)i == cur;
+          float a = now ? 1.f : ((int)i < cur ? 0.32f : 0.5f) * edge(top, h);
           if (a <= 0.01f) continue;
-          if (syncedRows[i].empty()) for (int k = 0; k < 3; k++) circle(g, px + 8 + k * 22, top + lh / 2, 5, ui::alpha(ui::TEXT, a));
-          for (size_t r = 0; r < syncedRows[i].size(); r++) gfx::text(g, ui::F_LOGO, syncedRows[i][r], px, top + r * lh, ui::alpha(ui::TEXT, a));
+          if (syncedPieces[i].empty()) for (int k = 0; k < 3; k++) circle(g, px + 8 + k * 22, top + lh / 2, 5, ui::alpha(ui::TEXT, now ? 0.9f : a));
+          for (const auto& pc : syncedPieces[i]) {
+            float tx = px + pc.x, ty = top + pc.row * lh;
+            if (!now) { gfx::text(g, ui::F_LOGO, pc.text, tx, ty, ui::alpha(ui::TEXT, a)); continue; }
+            // Karaoke: cada trozo pasa de tenue a blanco mientras suena; los ya cantados llevan un brillo suave.
+            double fill = pc.end > pc.at ? (pos - pc.at) / (pc.end - pc.at) : pos >= pc.at ? 1 : -1;
+            if (fill >= 1) {
+              for (const auto& o : {std::pair<float, float>{-1.5f, 0}, {1.5f, 0}, {0, -1.5f}, {0, 1.5f}})
+                gfx::text(g, ui::F_LOGO, pc.text, tx + o.first, ty + o.second, ui::alpha(rgb(0xffffff), 0.12f));
+              gfx::text(g, ui::F_LOGO, pc.text, tx, ty, rgb(0xffffff));
+            } else gfx::text(g, ui::F_LOGO, pc.text, tx, ty, ui::alpha(ui::TEXT, 0.5f + 0.5f * (float)std::clamp(fill, 0.0, 1.0)));
+          }
         }
       } else {
         // Sin tiempos: se desplaza con ↑/↓.
