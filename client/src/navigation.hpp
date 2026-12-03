@@ -205,10 +205,13 @@ struct Navigation {
             item.type == "artist" ? i18n::get(lang, K::Artist) : item.channel;
         item.byline = gfx::ellipsize(g, item.shortForm ? ui::F_TINY : ui::F_CHAN, by, width);
       }
-      // Una estantería es «lista» si todas sus canciones vienen como filas (como «Mezclas de canciones»).
+      // Una estantería es «lista» si solo trae canciones y vienen como filas (como «Mezclas de canciones»). Con la
+      // cuenta (forma de TV) todo llega como tarjeta: entonces cuenta como lista si son 8 canciones o más.
       for (auto& s : p.shelves) {
-        s.top = p.items[(size_t)s.first].top; s.list = !s.top;
-        for (int i = s.first; i < s.end; ++i) if (!p.items[(size_t)i].row || p.items[(size_t)i].type != "video") s.list = false;
+        s.top = p.items[(size_t)s.first].top;
+        bool songs = true, rows = true;
+        for (int i = s.first; i < s.end; ++i) { songs &= p.items[(size_t)i].type == "video"; rows &= p.items[(size_t)i].row; }
+        s.list = !s.top && songs && (rows || s.end - s.first >= 8);
       }
       for (auto& item : p.channels) item.byline = gfx::ellipsize(g, ui::F_CHAN, item.title, 142);
       int font = p.music && !p.musicHome() ? ui::F_HERO : ui::F_BIG;

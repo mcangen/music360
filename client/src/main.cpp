@@ -892,7 +892,7 @@ int run(int argc, char** argv) {
   // Music360: barra lateral como YouTube Music. kind: 0 inicio, 1 explorar, 2 biblioteca, 3 lista, 4 configuración, 5 salir.
   struct SideEntry { int kind; std::string id, title, sub, image; };
   std::vector<NavItem> sidebarLists;  // tus listas (FEmusic_liked_playlists), pedidas al iniciar sesión
-  uint64_t sidebarStamp = 0; bool sidebarSigned = false;
+  uint64_t sidebarStamp = 0, chipsStamp = 0; bool sidebarSigned = false;
   auto sideEntries = [&]() {
     std::vector<SideEntry> e{{0, {}, {}, {}, {}}, {1, {}, {}, {}, {}}, {2, {}, {}, {}, {}}};
     e.push_back({3, "VLLM", tr(K::MusicLiked), {}, "local:music_playlist"});
@@ -1445,12 +1445,23 @@ int run(int argc, char** argv) {
           auto fields = net::split(r.feed.title.substr(0, r.feed.title.find('\n')), '\t');
           toast = fields.size() > 1 ? fields[1] : tr(K::ActionFailed); toastUntil = now + 4500;
         }
+      } else if (chipsStamp && r.stamp == chipsStamp) {
+        NavPage chips;
+        if (r.feed.error == K::None && Navigation::parse(r.feed.title, chips) && !nav.pages.empty() && nav.pages.front().musicHome() && nav.pages.front().chips.empty())
+          nav.pages.front().chips = std::move(chips.chips);
       } else if (sidebarStamp && r.stamp == sidebarStamp) {
         NavPage lists;
         if (r.feed.error == K::None && Navigation::parse(r.feed.title, lists))
           for (auto& it : lists.items) if (it.type == "playlist" && it.id != "VLLM" && it.id != "LM") sidebarLists.push_back(std::move(it));
       } else {
         nav.arrived(r, g, settings.lang);
+        // Music360: el inicio con la cuenta (forma de TV) no trae chips de ánimo: se piden al inicio público.
+        if (!chipsStamp && !nav.pages.empty() && nav.pages.front().stamp == r.stamp && nav.pages.front().musicHome() && nav.pages.front().chips.empty() &&
+            nav.pages.front().chip < 0 && nav.pages.front().query.empty() && !nav.pages.front().loading) {
+          NavPage q; q.kind = "music_chips"; q.music = true; chipsStamp = ++nav.serial;
+          Job job{6, q.path() + "&lang=" + i18n::code(settings.lang) + "&offset=0&fresh=0", chipsStamp}; job.lang = settings.lang;
+          navWorker.add(job, true);
+        }
         if (screen == NAV && !nav.pages.empty() && nav.page().stamp == r.stamp && !nav.page().items.empty() && !nav.page().error.empty()) {
           toast = nav.page().error; toastUntil = now + 4500;
         }
