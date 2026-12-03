@@ -28,6 +28,6 @@ out=/src/dist/Music360
 mkdir -p "$out"
 cp client/build-x360/tube360-launcher.xex "$out/default.xex"
 cp client/build-x360/tube360.xex "$out/tube360.xex"
-cp client/assets/*.ttf LICENSE THIRD_PARTY.md "$out/"
+cp client/assets/*.ttf LICENSE THIRD_PARTY.md README.md "$out/"
 ls -l "$out"
 sha256sum "$out"/*.xex

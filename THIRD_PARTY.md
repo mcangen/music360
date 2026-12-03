@@ -36,6 +36,20 @@ the matching build recipe with the FFmpeg source/relink materials; they are not 
 
 YouTube is a trademark of Google LLC. Tube360 is an independent project, not affiliated with or endorsed by Google or Microsoft.
 
+## Lyrics services (Music360)
+
+Music360 requests lyrics at playback time; no lyrics are bundled. Each song sends only its title, first artist,
+duration and YouTube video id.
+
+- **Better Lyrics** public API (`api.betterlyrics.org`), https://better-lyrics.boidu.dev/ — syllable-timed TTML.
+  Without an API key only cached songs are returned; rate limited per IP. The project asks for a link back.
+- **Unison** (`unison.betterlyrics.org`), the Better Lyrics community catalog, looked up by video id.
+- **LRCLIB** (`lrclib.net`), https://lrclib.net — line-synced and plain lyrics.
+- **YouTube Music** — plain lyrics through the existing Tube360 catalog client.
+
+Providers reachable only behind Cloudflare Turnstile (Spicy Lyrics, BiniLyrics, Better Lyrics Portato/Legato via
+the extension's proxy) are not used.
+
 ## SponsorBlock data
 
 Segments: [SponsorBlock, sponsor.ajay.app](https://sponsor.ajay.app/), contributed by the SponsorBlock

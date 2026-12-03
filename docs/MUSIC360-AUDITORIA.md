@@ -102,3 +102,23 @@ Better Lyrics por línea → Unison por línea → LRCLIB por línea → YouTube
   un control anti-bots (Cloudflare Turnstile). YouTube Captions queda pendiente.
 - Dibujo: verso actual en blanco, encendiéndose sílaba a sílaba (o palabra a palabra con tiempo estimado si la fuente
   solo da líneas), con brillo; segundo cantante (agent v2) alineado a la derecha; coros de fondo omitidos.
+
+## Estado de la Fase 7 (2026-12-02)
+
+- Apagado en tiempo de ejecución: inicio de vídeo (ya no se pide al arrancar), SponsorBlock (sin hilo),
+  votos y comentarios de cada reproducción, y Cast (sin servicio escuchando en la red).
+- Configuración solo con filas de música: cuenta, idioma, letras, temporizador, sonido, sincronía y búsqueda de
+  altavoz, salida de TV y texto grande.
+- Borrado del repositorio (solo eran de Tube360): `server/`, `site/`, `deploy/`, `cast/` (Node),
+  `tools/install-services.sh`, `tools/update-ytdlp.sh` y `README.pt-BR.md`.
+- Memoria: la reserva de vídeo es perezosa (no gasta sin vídeo) y las miniaturas tienen tope de 64 (≈15 MB).
+- Licencias: README propio, MIT conservado, créditos de Better Lyrics, Unison y LRCLIB en THIRD_PARTY.md.
+- Credenciales: el token de la cuenta solo va a las peticiones de YouTube del catálogo; las letras usan una
+  conexión aparte sin cookies ni token. El archivo se guarda con 0600 en PC; en la consola (FATX, sin permisos)
+  cualquiera con el USB podría leerlo, así que la carpeta no debe compartirse.
+
+Pendiente a propósito:
+- El código de vídeo (`player_h264`, subtítulos, SponsorBlock, Cast) sigue compilado: `music::Player` hereda de
+  `player::Player` y separarlo es un cambio grande que conviene probar primero en la consola.
+- `tube360.xex` conserva su nombre (el lanzador lo busca así) y `tools/ffmpeg-x360/relink.sh` usa el Title ID de
+  Tube360: cambiarlo altera la receta de FFmpeg de la imagen del devkit.

@@ -843,7 +843,7 @@ int run(int argc, char** argv) {
   if(!rt)return startup::fail(K::StartupSDL,"remote worker: "+std::string(SDL_GetError()));
   boot_event("end","network.workers","threads created; failures remain local");
   boot_event("begin","phone.start","optional SSDP/lounge receiver");
-  cast::Receiver phone(assets, brandName); phone.enable(true);
+  cast::Receiver phone(assets, brandName); phone.enable(false);  // Music360: sin Teléfono, sin servicio Cast en la red
   boot_event("end","phone.start","enable returned; discovery failures do not block Home");
   cast::Status phoneStatus; uint64_t phoneStateAt = 0, phonePlaybackSerial = 0, playerPositionRevision = 0;
   float phoneGain = 1;
@@ -879,8 +879,7 @@ int run(int argc, char** argv) {
     const K titles[] = {K::Music, K::Football, K::Games, K::Podcasts, K::News};
     const K queries[] = {K::MusicQuery, K::FootballQuery, K::GamesQuery, K::PodcastsQuery, K::NewsQuery};
     for (int i = 0; i < 5; i++) cats.push_back({tr(titles[i]), tr(queries[i]), {}});
-    requestFeed(cats[0], 0);
-    if (inResults) requestFeed(results, 1, false, 0, true);
+    // Music360: el inicio de vídeo no se muestra, así que tampoco se pide (red y miniaturas de sobra).
   };
   rebuildCats();
 
@@ -891,13 +890,17 @@ int run(int argc, char** argv) {
   float scroll = 0; static float selAnim[600] = {};
   bool railFocus = false; int railSel = 0; float railOpen = 0;
   PlayerExtras extras; extras.init();
-  sponsorblock::Worker sponsorWorker; sponsorWorker.init();
+  sponsorblock::Worker sponsorWorker;  // Music360: sin hilo; SponsorBlock solo sirve para vídeos
   lyrics::Worker lyricsWorker; lyricsWorker.init();
   sponsorblock::Playback sponsors; sponsorblock::UI sponsorUI;
   std::vector<std::string> commentLines; int commentIndex=-1;
   PlayerText commentAuthor, commentMeta; std::string commentPosition;
   bool phonePanel = false;
   int settingsRow = 0; bool loginPanel = false, logoutPanel = false;
+  // Music360: cuenta, idioma, letras, temporizador, sonido, sincronía y búsqueda de altavoz, salida y texto grande.
+  static constexpr int settingsRows[] = {0, 5, 7, 6, 3, 4, 13, 9, 11};
+  constexpr int settingsCount = int(sizeof settingsRows / sizeof settingsRows[0]);
+  auto settingsAt = [&]() { return int(std::find(settingsRows, settingsRows + settingsCount, settingsRow) - settingsRows); };
   K loginError = K::None;
   Color ambient{0.15f, 0.15f, 0.2f, 1}, ambientWant = ambient;
   std::string query; std::vector<std::string> recent;
@@ -1037,7 +1040,7 @@ int run(int argc, char** argv) {
       navWorker.add({6, "/api/nav/transport?action=clear", ++nav.serial}, true);
     }
     if (v.id != playing.id || screen != PLAYER) {
-      extras.select(v.id,i18n::code(settings.lang)); commentLines.clear(); commentIndex=-1;
+      commentLines.clear(); commentIndex=-1;  // Music360: sin votos ni comentarios de vídeo por canción
     }
     if (v.id != playing.id) {
       nestSkip = false; likeState.clear(); upNext = Video{};
@@ -1830,8 +1833,8 @@ int run(int argc, char** argv) {
         } else { toast=tr(K::SaveFailed); toastUntil=now+4000; }
       }
     } else if (screen == SETTINGS) {
-      if (in.hit(Input::UP) && settingsRow > 0) settingsRow--;
-      if (in.hit(Input::DOWN) && settingsRow < 17) settingsRow++;
+      if (in.hit(Input::UP) && settingsAt() > 0) settingsRow = settingsRows[settingsAt() - 1];
+      if (in.hit(Input::DOWN) && settingsAt() + 1 < settingsCount) settingsRow = settingsRows[settingsAt() + 1];
       int direction = 0;
       if (in.hit(Input::LEFT)) direction = -1;
       if (in.hit(Input::RIGHT)) direction = 1;
@@ -2373,10 +2376,11 @@ int run(int argc, char** argv) {
       if (!ui::large) gfx::textBox(g, ui::F_BODY, tr(K::SettingsIntro), ui::X0, 89, ui::W-ui::X0-64, ui::MUTED);
       else gfx::textBox(g,ui::F_SMALL,gfx::ellipsize(g,ui::F_SMALL,tr(K::SavedAutomatically),ui::W-ui::X0-64),ui::X0,82,ui::W-ui::X0-64,ui::MUTED);
       const K labels[] = {K::YouTubeAccount,K::VideosPerRow,K::DefaultQuality,K::Sound,K::SpeakerSync,K::Language,K::SleepTimer,K::LyricsSource,K::SettingErrorReports,K::DisplayOutput,K::AudioPreference,K::LargeText,K::VideoFit,K::SearchSpeakers,K::Updates,K::SponsorBlock,K::ClearLocalHistory,K::ClearLocalLater};
-      int visible=ui::large ? 5 : 8, first=std::clamp(settingsRow-visible+1,0,18-visible);
+      int visible=ui::large ? 5 : 8, first=std::clamp(settingsAt()-visible+1,0,std::max(0,settingsCount-visible));
       float step=ui::large ? 94 : 59, rowH=step-6;
-      for (int i=first;i<std::min(18,first+visible);++i) {
-        float x=ui::X0, y=122+(i-first)*step, w=ui::W-ui::X0-64;
+      for (int p=first;p<std::min(settingsCount,first+visible);++p) {
+        int i=settingsRows[p];
+        float x=ui::X0, y=122+(p-first)*step, w=ui::W-ui::X0-64;
         bool selected=i==settingsRow, disabled=i==3 && !nestAvailable;
         if (selected) gfx::rect(g,x-3,y-3,w+6,rowH+6,ui::A1,20);
         gfx::rect(g,x,y,w,rowH,selected ? ui::SURFACE2 : ui::SURFACE,18);
