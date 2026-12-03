@@ -134,7 +134,12 @@ inline int seconds(const string& s) {
   for (char c : s) { if (c == ':') { out = (out + n) * 60; n = 0; } else n = n * 10 + c - '0'; }
   return int(std::min<int64_t>(out+n,86400*7));
 }
-struct Item { string type, id, title, channel, image, channelId, section; int duration = 0; Membership members = Membership::None; bool shortForm = false; };
+// Music360: row = fila de lista (musicResponsiveListItemRenderer), top = «Mejor resultado» de la búsqueda.
+struct Item { string type, id, title, channel, image, channelId, section; int duration = 0; Membership members = Membership::None; bool shortForm = false, row = false, top = false; };
+// Parámetros de un chip de estado de ánimo del inicio (base64 de YouTube, a veces con %3D).
+inline bool chipParams(const string& s) {
+  return !s.empty() && s.size() <= 512 && s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-%=") == string::npos;
+}
 struct Page {
   string title, subtitle, image, banner, channelId, continuation, error, musicSource;
   std::vector<Item> items;
@@ -151,7 +156,7 @@ inline string channel(const J& v) {
   return {};
 }
 inline Item item(const J& v, const string& key, bool music, const string& section) {
-  Item out; out.section = section; out.members = membership(v);
+  Item out; out.section = section; out.members = membership(v); out.row = key == "musicResponsiveListItemRenderer";
   out.shortForm = key == "reelItemRenderer" || key == "shortsLockupViewModel";
   const auto& cols = array(get(v,"flexColumns"));
   const auto& meta = get(get(v,"metadata"),"tileMetadataRenderer");
@@ -232,6 +237,15 @@ inline void walk(const J& v, Page& p, bool music, std::set<string>& seen, string
       walk(get(x,"contents"),p,music,seen,heading.empty() ? section : heading,depth+1);
       walk(get(x,"content"),p,music,seen,heading.empty() ? section : heading,depth+1);
       if (key!="shelfRenderer") walk(get(x,"continuations"),p,music,seen,section,depth+1);
+    } else if (key == "musicCardShelfRenderer") {
+      string heading; if (const auto* t = find(get(x,"header"),"title")) heading = text(*t);
+      Item it = item(x,key,music,heading); it.top = true;
+      if (!it.id.empty() && seen.insert(it.type+it.id).second) p.items.push_back(std::move(it));
+      walk(get(x,"contents"),p,music,seen,heading.empty() ? section : heading,depth+1);
+    } else if (key == "chipCloudChipRenderer") {
+      Item chip; chip.type = "chip"; chip.title = text(get(x,"text"));
+      if (const auto* ep = find(get(x,"navigationEndpoint"),"browseEndpoint")) chip.id = str(*ep,"params");
+      if (chipParams(chip.id) && !chip.title.empty() && seen.insert("chip"+chip.id).second) p.items.push_back(std::move(chip));
     } else if (key == "continuationCommand" || key == "nextContinuationData" || key == "nextRadioContinuationData") {
       string token = str(x,key == "continuationCommand" ? "token" : "continuation");
       // A TV também pagina cada carrossel. A continuação externa pertence à página.
@@ -239,6 +253,8 @@ inline void walk(const J& v, Page& p, bool music, std::set<string>& seen, string
     } else if (key == "shortsLockupViewModel" || key == "reelItemRenderer" || key == "videoRenderer" || key == "gridVideoRenderer" || key == "playlistVideoRenderer" || key == "playlistPanelVideoRenderer" || key == "musicTwoRowItemRenderer" || key == "musicResponsiveListItemRenderer" || key == "lockupViewModel" || key == "tileRenderer" || key == "channelRenderer" || key == "gridChannelRenderer" || key == "playlistRenderer" || key == "gridPlaylistRenderer") {
       Item it = item(x,key,music,section);
       if (!it.id.empty() && p.items.size() < size_t(updates::rules()->n("catalogItems")) && seen.insert(it.type+it.id).second) p.items.push_back(std::move(it));
+    } else if (key == "header") {
+      if (const auto* chips = find(x,"chipCloudRenderer")) walk(*chips,p,music,seen,section,depth+1);  // chips del inicio
     } else if (key != "header" && key != "menu" && key != "navigationEndpoint" && key != "onSelectCommand" && key != "onLongPressCommand" && key != "frameworkUpdates" && key != "playerOverlays" && key != "currentVideoEndpoint") walk(x,p,music,seen,section,depth+1);
   }
 }
@@ -275,7 +291,7 @@ inline Page decode(const J& data, bool music) {
 inline string wire(const Page& p) {
   if (!p.error.empty()) return "error\t" + clean(p.error) + "\n";
   string out = "ok\t" + clean(p.title) + "\t" + clean(p.subtitle) + "\t" + p.image + "\t" + (p.subscribed ? "1" : "0") + "\t" + (p.continuation.empty() ? "0" : "1") + "\t" + p.channelId + "\t" + p.banner + "\t\t\t" + p.musicSource + "\n";
-  for (const auto& it : p.items) out += it.type + "\t" + it.id + "\t" + clean(it.title) + "\t" + clean(it.channel) + "\t" + std::to_string(it.duration) + "\t" + it.image + "\t" + it.channelId + "\t" + clean(it.section) + "\t" + membershipWire(it.members) + (it.shortForm ? "\tshort" : "") + "\n";
+  for (const auto& it : p.items) out += it.type + "\t" + it.id + "\t" + clean(it.title) + "\t" + clean(it.channel) + "\t" + std::to_string(it.duration) + "\t" + it.image + "\t" + it.channelId + "\t" + clean(it.section) + "\t" + membershipWire(it.members) + "\t" + (it.shortForm ? "short" : "") + "\t" + (it.row ? "row" : it.top ? "top" : "") + "\n";
   return out;
 }
 inline std::map<string,string> query(const string& path) {
@@ -520,7 +536,7 @@ public:
     bool isMusic = kind != "channel" && kind != "playlist" && kind != "search";
     Page failed;
     if (token.empty() && (kind=="music_recent" || kind=="music_library")) { failed.error="signed_out"; return failed; }
-    if ((kind == "channel" || kind == "artist") ? !channelId(id) : kind == "radio" ? !videoId(id) : (kind == "playlist" || kind == "music_playlist" || kind == "album") ? !identifier(id) : false) { failed.error = "invalid_navigation"; return failed; }
+    if ((kind == "channel" || kind == "artist") ? !channelId(id) : kind == "radio" ? !videoId(id) : (kind == "playlist" || kind == "music_playlist" || kind == "album") ? !identifier(id) : kind == "music" ? !id.empty() && !chipParams(id) : false) { failed.error = "invalid_navigation"; return failed; }
     string key = kind + "|" + id + "|" + search + "|" + tab + "|" + filter + "|" + value("params") + "|" + language;
     int offset = std::max(0,std::atoi(value("offset").c_str()));
     if (lists.size() >= 12 && !lists.count(key)) lists.erase(lists.begin());
@@ -552,6 +568,7 @@ public:
     } else if (!offset) {
       string browseId = id;
       if (kind == "music") browseId = search == "charts" ? policy->s("musicExploreId") : policy->s("musicHomeId");
+      if (kind == "music" && search.empty() && !id.empty()) args["params"] = J(id);  // Music360: chip de ánimo elegido
       if (kind == "music_recent") browseId="FEmusic_history";
       if (kind == "music_library") browseId="FEmusic_liked_playlists";
       if ((kind == "playlist" || kind == "music_playlist") && id.compare(0,2,"VL") != 0) browseId = "VL"+id;
@@ -577,6 +594,8 @@ public:
     if (kind == "channel") p.channelId = id;
     if (!offset) { list.header = p; list.header.items.clear(); list.created = std::time(nullptr); }
     else { p.title = list.header.title; p.subtitle = list.header.subtitle; p.image = list.header.image; p.banner = list.header.banner; p.channelId = list.header.channelId; p.subscribed = list.header.subscribed; }
+    // Los chips solo sirven en el inicio de música; la búsqueda trae los suyos y usa pestañas propias.
+    if (kind != "music") p.items.erase(std::remove_if(p.items.begin(),p.items.end(),[](const Item& i) { return i.type == "chip"; }),p.items.end());
     if (kind == "music" && search == "mixes") p.items.erase(std::remove_if(p.items.begin(),p.items.end(),[](const Item& i) { return i.type != "playlist"; }),p.items.end());
     p.items.erase(std::remove_if(p.items.begin(),p.items.end(),[&](const Item& i) { return !list.seen.insert(i.type+i.id).second; }),p.items.end());
     if (++list.count >= policy->n("listPages") || list.seen.size() >= size_t(policy->n("listItems")) || p.items.empty() || !list.tokens.insert(p.continuation).second) p.continuation.clear();

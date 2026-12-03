@@ -71,7 +71,7 @@ const Color BG = rgb(0x0c0a0e), SURFACE = rgb(0x1a171d), SURFACE2 = rgb(0x262229
             MUTED = rgb(0xb2acba), FAINT = rgb(0x827c8c), A1 = rgb(0xf2a33c), A2 = rgb(0xff7a45), INK = rgb(0x0c0a0e);
 enum { F_BODY, F_SMALL, F_CARD, F_H2, F_LOGO, F_BIG, F_KEY, F_TINY, F_HERO, F_CHAN, F_LOGOL, F_CODE, F_VIDEO_TITLE, F_META, F_DETAIL, F_CLOCK, F_BADGE };
 inline float W = 1280;
-constexpr float H = 720, RAIL = 96, X0 = 136;
+constexpr float H = 720, RAIL = 216, X0 = 236;  // Music360: barra lateral ancha fija (como YouTube Music)
 inline bool large = false, narrow = false;
 inline int columns(int preferred) { return narrow ? 2 : large ? std::min(3,preferred) : preferred; }
 inline Color alpha(Color c, float a) { return {c.r, c.g, c.b, c.a * a}; }
@@ -889,6 +889,17 @@ int run(int argc, char** argv) {
   int zone = 0;  // 0 grade, 1 categorias
   float scroll = 0; static float selAnim[600] = {};
   bool railFocus = false; int railSel = 0; float railOpen = 0;
+  // Music360: barra lateral como YouTube Music. kind: 0 inicio, 1 explorar, 2 biblioteca, 3 lista, 4 configuración, 5 salir.
+  struct SideEntry { int kind; std::string id, title, sub, image; };
+  std::vector<NavItem> sidebarLists;  // tus listas (FEmusic_liked_playlists), pedidas al iniciar sesión
+  uint64_t sidebarStamp = 0; bool sidebarSigned = false;
+  auto sideEntries = [&]() {
+    std::vector<SideEntry> e{{0, {}, {}, {}, {}}, {1, {}, {}, {}, {}}, {2, {}, {}, {}, {}}};
+    e.push_back({3, "VLLM", tr(K::MusicLiked), {}, "local:music_playlist"});
+    for (const auto& l : sidebarLists) e.push_back({3, l.id, l.title, l.channel, l.image});
+    e.push_back({4, {}, {}, {}, {}}); e.push_back({5, {}, {}, {}, {}});
+    return e;
+  };
   PlayerExtras extras; extras.init();
   sponsorblock::Worker sponsorWorker;  // Music360: sin hilo; SponsorBlock solo sirve para vídeos
   lyrics::Worker lyricsWorker; lyricsWorker.init();
@@ -1109,11 +1120,17 @@ int run(int argc, char** argv) {
   auto resumeLive = [&]() { livePaused = false; startVideo(playing, 0, playerFromRemote); };
 
   auto railPage = [&]() {
+    auto e = sideEntries();
+    auto at = [&](int kind, const std::string& id = {}) { for (size_t i = 0; i < e.size(); ++i) if (e[i].kind == kind && (id.empty() || e[i].id == id)) return int(i); return -1; };
+    if (screen == SETTINGS) return at(4);
     if (screen == NAV && !nav.pages.empty()) {
       const auto& root = nav.pages.front();
-      return root.kind == "music_library" ? 3 : root.kind == "music" && root.query == "charts" ? 2 : root.kind == "search" || root.kind == "music_search" ? 1 : 0;
+      if (root.kind == "music_library") return at(2);
+      if (root.kind == "music" && root.query == "charts") return at(1);
+      if (root.kind == "music_playlist") return at(3, root.id);
+      return root.kind == "music" ? at(0) : -1;
     }
-    return screen == SETTINGS ? 4 : screen == SEARCH || inResults ? 1 : 0;
+    return screen == SEARCH ? -1 : at(0);
   };
   auto openNav = [&](const std::string& kind, const std::string& id = "", const std::string& q = "", bool music = false, yt::search::Filters filters = {}) {
     if (screen != NAV) { navReturn = screen == SEARCH ? searchBack : screen; navReturnRail = railFocus; nav.pages.clear(); }
@@ -1272,6 +1289,15 @@ int run(int argc, char** argv) {
       }
     }
 
+    // Music360: al iniciar sesión se piden tus listas para la barra lateral; al cerrarla se borran.
+    if (bool signedNow = account.signedIn() && consoleAccount->active(); signedNow != sidebarSigned) {
+      sidebarSigned = signedNow; sidebarLists.clear(); sidebarStamp = 0;
+      if (signedNow) {
+        NavPage q; q.kind = "music_library"; q.music = true; sidebarStamp = ++nav.serial;
+        Job job{6, q.path() + "&lang=" + i18n::code(settings.lang) + "&offset=0&fresh=0", sidebarStamp}; job.lang = settings.lang;
+        navWorker.add(job, true);
+      }
+    }
     updateUI.poll(updater,g,settings.lang);
     // Music360: el inicio es NAV; las reglas de YouTube se comprueban fuera del reproductor.
     updater.tick(screen!=PLAYER,frame>60 && now-runStart>=3000);
@@ -1419,6 +1445,10 @@ int run(int argc, char** argv) {
           auto fields = net::split(r.feed.title.substr(0, r.feed.title.find('\n')), '\t');
           toast = fields.size() > 1 ? fields[1] : tr(K::ActionFailed); toastUntil = now + 4500;
         }
+      } else if (sidebarStamp && r.stamp == sidebarStamp) {
+        NavPage lists;
+        if (r.feed.error == K::None && Navigation::parse(r.feed.title, lists))
+          for (auto& it : lists.items) if (it.type == "playlist" && it.id != "VLLM" && it.id != "LM") sidebarLists.push_back(std::move(it));
       } else {
         nav.arrived(r, g, settings.lang);
         if (screen == NAV && !nav.pages.empty() && nav.page().stamp == r.stamp && !nav.page().items.empty() && !nav.page().error.empty()) {
@@ -1735,13 +1765,30 @@ int run(int argc, char** argv) {
       bool tabs = channel || p.kind == "music" || p.kind == "music_search";
       if (p.kind=="search" && in.hit(Input::LB)) searchUI.beginFilters(p.filters);
       int count = (int)p.items.size();
-      if (p.musicHome()) { if (count) p.sel = std::clamp(p.sel, 0, count - 1); }
+      if (p.shelved()) { if (count) p.sel = std::clamp(p.sel, 0, count - 1); }
       else p.grid(p.columns(),settings.hideShorts);
-      bool hasItems = p.musicHome() ? count != 0 : !p.rows.empty();
+      bool hasItems = p.shelved() ? count != 0 : !p.rows.empty();
       bool left = in.hit(Input::LEFT), right = in.hit(Input::RIGHT), up = in.hit(Input::UP), down = in.hit(Input::DOWN), a = in.hit(Input::A);
-      bool firstColumn = p.musicHome() && !p.shelves.empty() ? p.sel == p.shelves[p.shelf].first : p.gridPosition() == 0;
-      if (left && (p.zone == 0 || (p.zone == 1 && p.tabSel == 0) || (p.zone == 2 && p.channelSel == 0) || (p.zone == 3 && firstColumn))) {
-        railFocus = true; railSel = railPage();
+      bool listShelf = p.shelved() && !p.shelves.empty() && p.shelves[p.shelf].list;
+      bool firstColumn = p.shelved() && !p.shelves.empty() ? (listShelf ? p.sel - p.shelves[p.shelf].first < NavPage::listRows : p.sel == p.shelves[p.shelf].first) : p.gridPosition() == 0;
+      if (left && (p.zone == 0 || (p.zone == 1 && (p.musicHome() ? p.chipSel == 0 : p.tabSel == 0)) || (p.zone == 2 && p.channelSel == 0) || (p.zone == 3 && firstColumn))) {
+        railFocus = true; railSel = std::max(0, railPage());
+      } else if (p.zone == 0 && p.musicHome()) {
+        // Music360: la caja de búsqueda del inicio
+        if (down) p.zone = p.chips.empty() ? 3 : 1;
+        if (a) openSearch();
+      } else if (p.zone == 1 && p.musicHome()) {
+        // Chips de ánimo: ←/→ eligen, A aplica (o quita el aplicado) y recarga el inicio.
+        int n = (int)p.chips.size();
+        if (!n) p.zone = 3;
+        if (left && p.chipSel > 0) p.chipSel--;
+        if (right && p.chipSel + 1 < n) p.chipSel++;
+        if (up) p.zone = 0;
+        if (down) p.zone = 3;
+        if (a && n) {
+          p.chip = p.chip == p.chipSel ? -1 : p.chipSel; p.id = p.chip >= 0 ? p.chips[(size_t)p.chip].id : "";
+          p.sel = 0; p.shelf = 0; p.scroll = 0; nav.load(navWorker, settings.lang);
+        }
       } else if (p.zone == 0) {
         if (down) p.zone = tabs ? 1 : !p.channels.empty() ? 2 : 3;
         if (a && !p.loading && !nav.busy) {
@@ -1773,13 +1820,23 @@ int run(int argc, char** argv) {
         if (down) p.zone = 3;
         if (a && !p.channels.empty()) { const auto id = p.channels[(size_t)p.channelSel].id; openNav("channel", id); }
       } else {
-        if (p.musicHome() && !p.shelves.empty()) {
+        if (p.shelved() && !p.shelves.empty()) {
           auto& shelf = p.shelves[p.shelf];
-          if (left && p.sel > shelf.first) shelf.selected--;
-          if (right && p.sel + 1 < shelf.end) shelf.selected++;
-          if (up && p.shelf == 0) p.zone = 1;
-          else if (up) p.shelf--;
-          if (down && p.shelf + 1 < (int)p.shelves.size()) p.shelf++;
+          const int rows = NavPage::listRows, r = shelf.selected - shelf.first;
+          bool inside = false;  // ↑/↓ que se quedan dentro de una estantería en lista
+          if (shelf.list) {
+            // Columnas de cuatro filas: ←/→ cambian de columna y ↑/↓ de fila; en los bordes, de estantería.
+            if (left && r >= rows) shelf.selected -= rows;
+            if (right) { int next = std::min(shelf.end - 1, shelf.selected + rows); if ((next - shelf.first) / rows > r / rows) shelf.selected = next; }
+            if (up && r % rows > 0) { shelf.selected--; inside = true; }
+            if (down && r % rows < rows - 1 && shelf.selected + 1 < shelf.end) { shelf.selected++; inside = true; }
+          } else {
+            if (left && p.sel > shelf.first) shelf.selected--;
+            if (right && p.sel + 1 < shelf.end) shelf.selected++;
+          }
+          if (up && !inside && p.shelf == 0) p.zone = p.musicHome() && p.chips.empty() ? 0 : 1;
+          else if (up && !inside) p.shelf--;
+          if (down && !inside && p.shelf + 1 < (int)p.shelves.size()) p.shelf++;
           p.sel = p.shelves[p.shelf].selected;
         } else {
           p.moveGrid(right ? 1 : left ? -1 : 0,0);
@@ -1793,7 +1850,11 @@ int run(int argc, char** argv) {
               phonePlaybackSerial = 0;
               nav.queueStart = item.id; nav.cancelQueue = false; nav.musicSession = p.music; nav.musicNow = false;
               nav.action(navWorker,"/api/nav/play?kind="+p.kind+"&id="+net::urlEncode(p.id)+"&lang="+i18n::code(settings.lang));
-            } else if (p.music) { openNav("radio", item.id, "", true); nav.page().zone = 0; }
+            } else if (p.music && !nav.busy) {
+              // Music360: como YouTube Music, A en una canción la reproduce con su radio a continuación.
+              phonePlaybackSerial = 0; nav.queueStart = item.id; nav.cancelQueue = false; nav.musicSession = true; nav.musicNow = false;
+              nav.action(navWorker, "/api/nav/play?kind=radio&id=" + net::urlEncode(item.id) + "&lang=" + i18n::code(settings.lang));
+            }
             else requestVideo(item.video());
           } else if (item.type == "mixes") openNav("music", "", "mixes", true);
           else if (item.type == "history" || item.type == "later") openNav(item.type, "", "", p.music);
@@ -1803,7 +1864,7 @@ int run(int argc, char** argv) {
       }
       if (screen == NAV && nav.page().stamp == currentPage && p.more && !p.loading) {
         bool needPage = p.sel >= count - 8 || (p.zone == 2 && p.channelSel >= (int)p.channels.size() - 4);
-        if (p.musicHome()) needPage |= p.shelf + 3 >= (int)p.shelves.size();
+        if (p.shelved()) needPage |= p.shelf + 3 >= (int)p.shelves.size();
         else if (p.rows.empty()) needPage = true;
         else if (p.gridRow()+2 >= (int)p.rows.size()) {
           const auto& row = p.rows[p.gridRow()];
@@ -1899,18 +1960,21 @@ int run(int argc, char** argv) {
         else if (settingsRow == 12) {settings.videoFill=!settings.videoFill;boot_event("info","settings.fit","fill=%d; geometry/UV only, no display or atlas recreation",settings.videoFill);}
         if (changed) saveSettings();
       }
-      if (in.hit(Input::B)) { screen = HOME; railFocus = true; railSel = 4; }
+      if (in.hit(Input::B)) { screen = HOME; railFocus = true; railSel = (int)sideEntries().size() - 2; }
     } else if ((screen == HOME || screen == NAV || screen == SEARCH) && railFocus) {
+      auto side = sideEntries(); int n = (int)side.size();
+      railSel = std::clamp(railSel, 0, n - 1);
       if (in.hit(Input::UP) && railSel > 0) railSel--;
-      if (in.hit(Input::DOWN) && railSel < 5) railSel++;
+      if (in.hit(Input::DOWN) && railSel < n - 1) railSel++;
       if (in.hit(Input::RIGHT) || in.hit(Input::B)) railFocus = false;
       if (in.hit(Input::A)) {
-        if (screen != HOME && (railSel == 2 || railSel == 3)) { goHome(); railFocus = true; }
-        if (railSel == 0) goHome();
-        else if (railSel == 1) { if (screen == SEARCH) railFocus = false; else openSearch(); }
-        else if (railSel == 2) openNav("music", "", "charts", true);
-        else if (railSel == 3) openNav("music_library", "", "", true);
-        else if (railSel == 4) { screen = SETTINGS; railFocus = false; nestInfoAt = 0; accountAt = 0; }
+        const auto s = side[(size_t)railSel];
+        if (screen != HOME && (s.kind == 1 || s.kind == 2 || s.kind == 3)) { goHome(); railFocus = true; }
+        if (s.kind == 0) goHome();
+        else if (s.kind == 1) openNav("music", "", "charts", true);
+        else if (s.kind == 2) openNav("music_library", "", "", true);
+        else if (s.kind == 3) openNav("music_playlist", s.id, "", true);
+        else if (s.kind == 4) { screen = SETTINGS; railFocus = false; nestInfoAt = 0; accountAt = 0; }
         else quit = true;
       }
     } else if (screen == HOME) {
@@ -1958,7 +2022,7 @@ int run(int argc, char** argv) {
     } else if (screen == SEARCH) {
       if (settings.lang==i18n::Lang::AR && in.hit(Input::RB)) latinKeyboard=!latinKeyboard;
       if (!searchMusic && in.hit(Input::LB)) searchUI.beginFilters(searchUI.filters);
-      if (!searchUI.listFocus && searchUI.keyCol==0 && in.fired[Input::LEFT]) { in.hit(Input::LEFT); railFocus=true; railSel=1; }
+      if (!searchUI.listFocus && searchUI.keyCol==0 && in.fired[Input::LEFT]) { in.hit(Input::LEFT); railFocus=true; railSel=0; }
       auto chosen=searchUI.keyboardInput(in,query,keys);
       if (!chosen.empty()) doSearch(chosen);
       if (in.hit(Input::B)) screen=searchBack;
@@ -2423,27 +2487,39 @@ int run(int argc, char** argv) {
 
     if (bgMusic && (screen == NAV || screen == SEARCH || screen == SETTINGS)) nav.drawMini(g, thumbs, thumbsWorker, pl.position(), pl.duration, pl.paused, frame, settings.lang);
     if (screen == HOME || screen == SEARCH || screen == SETTINGS || screen == NAV) {
-      // barra lateral: ícones; com foco, abre com os nomes
-      float railExtra=ui::large ? 270 : 200;
-      float rw = ui::RAIL + railExtra * railOpen;
-      if (railOpen > 0.01f) {
-        gfx::rect(g, 0, 0, rw, ui::H, ui::alpha(ui::BG, 0.96f * railOpen), 0);
-        gfx::hgrad(g, rw - 1, 0, 200, ui::H, ui::alpha(ui::BG, 0.96f * railOpen), ui::alpha(ui::BG, 0));
-      }
-      const char* names[] = {tr(K::Home), tr(K::Search), tr(K::Explore), tr(K::Library), tr(K::Settings), tr(K::Exit)};
-      wordmark(g, 36, 40, 1, railOpen > 0.01f ? ui::alpha(ui::BG, 0.96f) : ui::BG, railOpen);
-      int page = railPage();
-      for (int i = 0; i < 6; i++) {
-        float y = 138 + i * 66;
+      // Music360: barra lateral fija como YouTube Music: logo, secciones, tus listas y abajo Configuración y Salir.
+      const Color side = rgb(0x110e14);
+      const float sw = ui::RAIL, bottom = bgMusic ? 648 : ui::H;
+      gfx::rect(g, 0, 0, sw, bottom, side, 0);
+      gfx::rect(g, sw - 1, 0, 1, bottom, ui::alpha(rgb(0xffffff), 0.06f), 0);
+      wordmark(g, 22, 26, 1, side);
+      auto entries = sideEntries(); int page = railPage(), n = (int)entries.size();
+      auto entry = [&](int i, float y, float h, int symbol, const std::string& label) {
         bool f = railFocus && railSel == i, act = i == page;
-        if (f) gfx::rect(g, 30, y - 24, 52 + (railExtra-32) * railOpen, 48, rgb(0xffffff), 24);
-        else if (act) gfx::rect(g, 30, y - 24, 52, 48, ui::alpha(rgb(0xffffff), 0.1f), 24);
-        if (act && !f) gfx::vgrad(g, 16, y - 12, 4, 24, ui::A1, ui::A2, 2);
-        Color ic = f ? ui::INK : act ? ui::TEXT : ui::MUTED;
-        const int symbols[] = {0,1,5,6,3,4};
-        icon(g, symbols[i], 56, y, ic, f ? rgb(0xffffff) : act ? ui::mix(ui::BG, rgb(0xffffff), 0.1f) : ui::BG);
-        if (railOpen > 0.05f) gfx::text(g, ui::F_BODY, names[i], 94, y - 12, ui::alpha(f ? ui::INK : ui::TEXT, railOpen));
+        Color bg = f ? rgb(0xffffff) : act ? ui::mix(side, rgb(0xffffff), 0.09f) : side;
+        if (f || act) gfx::rect(g, 10, y, sw - 20, h, bg, 10);
+        icon(g, symbol, 38, y + h / 2, f ? ui::INK : act ? ui::TEXT : ui::MUTED, bg);
+        gfx::text(g, ui::F_BODY, label, 66, y + (h - g.fonts[ui::F_BODY].lineH) / 2, f ? ui::INK : ui::TEXT);
+      };
+      const K labels[] = {K::Home, K::Explore, K::Library};
+      const int symbols[] = {0, 5, 6};
+      for (int i = 0; i < 3; i++) entry(i, 92 + i * 48, 42, symbols[i], tr(labels[i]));
+      gfx::rect(g, 18, 244, sw - 36, 1, ui::alpha(rgb(0xffffff), 0.08f), 0);
+      gfx::text(g, ui::F_TINY, tr(K::Playlists), 18, 258, ui::FAINT);
+      // Tus listas, con desplazamiento si no caben entre la sección y Configuración/Salir.
+      const float listTop = 282, step = 50, foot = bottom - 2 * 46 - 12;
+      int lists = n - 5, visible = std::max(1, int((foot - listTop) / step));
+      int firstList = railSel >= 3 && railSel < 3 + lists ? std::clamp(railSel - 3 - visible + 1, 0, std::max(0, lists - visible)) : 0;
+      for (int k = firstList; k < std::min(lists, firstList + visible); ++k) {
+        int i = 3 + k; const auto& e = entries[(size_t)i]; float y = listTop + (k - firstList) * step;
+        bool f = railFocus && railSel == i, act = i == page;
+        if (f || act) gfx::rect(g, 10, y, sw - 20, 46, f ? rgb(0xffffff) : ui::mix(side, rgb(0xffffff), 0.09f), 10);
+        Navigation::artwork(g, thumbs, thumbsWorker, e.image, frame, 18, y + 5, 36, 36, true);
+        gfx::textBox(g, ui::F_SMALL, gfx::ellipsize(g, ui::F_SMALL, e.title, sw - 84), 64, y + (e.sub.empty() ? 13 : 4), sw - 84, f ? ui::INK : ui::TEXT);
+        if (!e.sub.empty()) gfx::textBox(g, ui::F_TINY, gfx::ellipsize(g, ui::F_TINY, e.sub, sw - 84), 64, y + 26, sw - 84, f ? ui::INK : ui::MUTED);
       }
+      entry(n - 2, foot + 8, 42, 3, tr(K::Settings));
+      entry(n - 1, foot + 54, 42, 4, tr(K::Exit));
     }
 
     if (screen == PLAYER && nav.musicNow) nav.drawNow(g, thumbs, thumbsWorker, playing, pl.position(), pl.duration, pl.paused, pl.waiting(),

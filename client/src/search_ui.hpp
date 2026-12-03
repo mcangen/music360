@@ -105,9 +105,9 @@ struct SearchUI {
     void draw(gfx::Gfx& g,const std::string& query,const char* const* keys,i18n::Lang lang,bool music,bool railFocus,double t) {
         auto tr=[&](K key) { return i18n::get(lang,key); };
         gfx::rect(g,0,0,ui::W,ui::H,ui::alpha(ui::BG,0.55f));
-        gfx::textBox(g,ui::F_BIG,tr(K::Search),ui::X0,40,ui::W-200,ui::TEXT);
+        gfx::textBox(g,ui::F_BIG,tr(K::Search),ui::X0,40,ui::W-ui::X0-64,ui::TEXT);
         if (!music) hint(g,ui::W-250,52,"LB",XG,tr(K::SearchFilters));
-        float fx=ui::X0, fy=112, fw=ui::W-200;
+        float fx=ui::X0, fy=112, fw=ui::W-ui::X0-64;
         gfx::rect(g,fx,fy,fw,60,ui::SURFACE2,30);
         icon(g,1,fx+34,fy+30,ui::MUTED,ui::SURFACE2);
         float width=fw-90;
@@ -132,7 +132,7 @@ struct SearchUI {
             gfx::rect(g,x,y,aw,kh,focus ? ui::TEXT : c==2 ? ui::A1 : ui::SURFACE2,14);
             gfx::text(g,ui::F_BODY,tr(acts[c]),x+aw/2,y+16,focus ? ui::INK : ui::TEXT,1);
         }
-        float rx=ui::narrow ? ui::X0 : 846, top=ui::narrow ? 536 : 198;
+        float rx=ui::narrow ? ui::X0 : ui::X0+710, top=ui::narrow ? 536 : 198;
         gfx::textBox(g,ui::F_H2,heading,rx,top,listWidth,ui::TEXT);
         int visible=ui::narrow ? 1 : 8;
         int first=listFocus ? std::max(0,selected-visible+1) : 0;

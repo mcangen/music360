@@ -70,6 +70,7 @@ inline std::string shortDate(const std::string& iso, Lang lang) {
   X(AudioUnknown, "Audio track", "Faixa de áudio", "Pista de audio") \
   X(Home, "Home", "Início", "Inicio") \
   X(Explore, "Explore", "Explorar", "Explorar") \
+  X(TopResult, "Top result", "Melhor resultado", "Mejor resultado") \
   X(Search, "Search", "Buscar", "Buscar") \
   X(Phone, "Phone", "Celular", "Teléfono") \
   X(Settings, "Settings", "Configurações", "Configuración") \

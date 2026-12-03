@@ -66,6 +66,7 @@ inline const char* arabic(Key key) {
     case Key::AudioUnknown: return "مسار الصوت";
     case Key::Home: return "الرئيسية";
     case Key::Explore: return "استكشاف";
+    case Key::TopResult: return "أفضل نتيجة";
     case Key::LyricsSource: return "كلمات الأغاني";
     case Key::LyricsAuto: return "تلقائي: Better Lyrics وUnison وLRCLIB وYouTube Music";
     case Key::LyricsYouTube: return "YouTube Music فقط";
